@@ -63,8 +63,10 @@ def _cmd_build_site(args: argparse.Namespace) -> int:
     engine = make_engine(args.database_url)
     info = BuildInfo.from_env(lint=args.lint, junit=args.junit)
     with make_session_factory(engine)() as session:
-        index = build_site(session, args.out, info)
+        index, has_fonts = build_site(session, args.out, info, args.node_modules)
     print(f"Wrote {index}")
+    if not has_fonts:
+        print("  note: web fonts not found; run `npm ci` first (falling back to system fonts)")
     return 0
 
 
@@ -94,6 +96,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     site = sub.add_parser("build-site", help="render a static status report (preview deploys)")
     site.add_argument("--out", type=Path, default=Path("site"), help="output directory")
+    site.add_argument(
+        "--node-modules",
+        type=Path,
+        default=Path("node_modules"),
+        help="where `npm ci` installed the Fontsource fonts",
+    )
     site.add_argument("--junit", type=Path, default=None, help="pytest JUnit XML report")
     site.add_argument(
         "--lint", choices=["success", "failure"], default=None, help="outcome of ruff checks"

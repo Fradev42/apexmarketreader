@@ -1,0 +1,173 @@
+/* ═════════════════════════════════════════════════════════════
+   APEX-thema: kleuren, typografie, knoppen en basisblokken.
+   Losstaand CSS-bestand, werkt in elk project (HTML, Astro, React, Vue, ...).
+   Bron: www.apexcollectioncare.be (src/styles/global.css). Regels: DESIGN.md.
+
+   Lettertypes apart laden (zie README.md):
+   - Libre Caslon Text 400 (titels)
+   - Source Sans 3, variabel 200–900 (tekst)
+   ═════════════════════════════════════════════════════════════ */
+
+:root {
+  /* Kleuren. Contrast gemeten op de crème achtergrond. */
+  --kleur-achtergrond: #f7f4ee;   /* crème, achtergrond van elke pagina */
+  --kleur-vlak: #efeae0;          /* iets donkerder crème, voor afwisselende secties */
+  --kleur-wit: #fffdf9;           /* kaarten en velden */
+  --kleur-tekst: #1e1e1e;         /* bijna-zwart, 15,9:1 (AAA) */
+  --kleur-tekst-zacht: #3d3a35;   /* secundaire tekst, 10,6:1 (AAA); nooit lichter */
+  --kleur-accent: #1f3a2e;        /* donker racegroen, hoofdkleur, 11,6:1 */
+  --kleur-accent-donker: #15281f; /* hover van groene knoppen */
+  --kleur-accent-2: #6b1e24;      /* bordeaux, spaarzaam accent, 10,4:1 */
+  --kleur-lijn: #d9d3c7;          /* warm grijs, alleen voor lijnen */
+  --kleur-lijn-sterk: #8a8170;    /* randen van formuliervelden (3:1+) */
+  --kleur-focus: #6b1e24;         /* focusrand voor toetsenbordgebruikers */
+  --kleur-op-groen: #f7f4ee;      /* tekst en knoppen op een groen vlak */
+
+  /* Typografie */
+  --font-titel: 'Libre Caslon Text', 'Caslon Fallback', 'Georgia', 'Times New Roman', serif;
+  --font-tekst: 'Source Sans 3 Variable', 'Source Sans 3', 'Source Sans Fallback', 'Segoe UI', system-ui, sans-serif;
+  --maat-tekst: 112.5%;           /* 18 px op smartphone (1rem = basistekst) */
+  --regel: 1.6;
+  --leesbreedte: 68ch;            /* ± 70 tekens per regel */
+
+  /* Ruimte en vormen */
+  --paginabreedte: 72rem;
+  --rand: clamp(1.25rem, 4vw, 2.5rem);
+  --sectie: clamp(3.5rem, 8vw, 6.5rem);
+  --radius: 4px;
+}
+@media (min-width: 48em) {
+  :root { --maat-tekst: 118.75%; } /* 19 px op tablet en desktop */
+}
+
+/* Vervanglettertypes met aangepaste maten, zodat de tekst niet verspringt als de webfont binnenkomt. */
+@font-face {
+  font-family: 'Source Sans Fallback';
+  src: local('Arial'), local('Helvetica'), local('Liberation Sans');
+  size-adjust: 93%; ascent-override: 110%; descent-override: 43%; line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Caslon Fallback';
+  src: local('Georgia'), local('Times New Roman'), local('Liberation Serif');
+  size-adjust: 104%; ascent-override: 92%; descent-override: 28%; line-gap-override: 0%;
+}
+
+/* ── Basis ─────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; font-size: var(--maat-tekst); }
+body {
+  margin: 0;
+  background: var(--kleur-achtergrond);
+  color: var(--kleur-tekst);
+  font-family: var(--font-tekst);
+  font-size: 1rem;
+  line-height: var(--regel);
+  -webkit-font-smoothing: antialiased;
+}
+img { max-width: 100%; height: auto; display: block; }
+
+h1, h2, h3, h4 {
+  font-family: var(--font-titel);
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--kleur-accent);
+  margin: 0 0 0.6em;
+  text-wrap: balance;
+}
+h1 { font-size: clamp(2.25rem, 5.5vw, 3.75rem); letter-spacing: -0.01em; }
+h2 { font-size: clamp(1.75rem, 3.6vw, 2.5rem); }
+h3 { font-size: clamp(1.3rem, 2.2vw, 1.55rem); }
+h1, h2 { overflow-wrap: break-word; hyphens: auto; }
+@media (max-width: 22.5em) { h1 { font-size: 1.85rem; } }
+
+p, ul, ol, dl { margin: 0 0 1.1em; max-width: var(--leesbreedte); }
+p { text-wrap: pretty; }
+strong { font-weight: 650; }
+
+a {
+  color: var(--kleur-accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+a:hover { text-decoration-thickness: 2px; color: var(--kleur-accent-2); }
+
+:focus-visible { outline: 3px solid var(--kleur-focus); outline-offset: 3px; border-radius: 2px; }
+[hidden] { display: none !important; }
+
+.visueel-verborgen {
+  position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* ── Opmaak ───────────────────────────────────────────────── */
+.wrap { width: 100%; max-width: var(--paginabreedte); margin-inline: auto; padding-inline: var(--rand); }
+.sectie { padding-block: var(--sectie); }
+.sectie--vlak { background: var(--kleur-vlak); }
+.sectie--groen { background: var(--kleur-accent); color: var(--kleur-op-groen); }
+.sectie--groen h2, .sectie--groen h3 { color: #fff; }
+.sectie--groen a:not(.knop) { color: #fff; }
+.sectie--groen :focus-visible { outline-color: #fff; }
+
+.bovenschrift {
+  display: block; margin-bottom: 0.75rem;
+  font-family: var(--font-tekst); font-size: 0.85rem; font-weight: 600;
+  letter-spacing: 0.14em; text-transform: uppercase; color: var(--kleur-accent-2);
+}
+.sectie--groen .bovenschrift { color: #e9dcc7; }
+.intro { font-size: 1.15em; color: var(--kleur-tekst-zacht); }
+.sectie--groen .intro { color: #ece6da; }
+
+.raster { display: grid; gap: clamp(2rem, 4vw, 3rem); }
+@media (min-width: 48em) {
+  .raster--2 { grid-template-columns: repeat(2, 1fr); }
+  .raster--3 { grid-template-columns: repeat(3, 1fr); }
+}
+
+/* ── Knoppen ──────────────────────────────────────────────── */
+.knoppen { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; }
+.knop {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.6rem;
+  min-height: 3.25rem;            /* 52 px: groot genoeg om aan te tikken */
+  padding: 0.8rem 1.6rem;
+  border: 2px solid var(--kleur-accent); border-radius: var(--radius);
+  background: var(--kleur-accent); color: #fff;
+  font-family: var(--font-tekst); font-size: 1.05rem; font-weight: 600; line-height: 1.2;
+  text-decoration: none; cursor: pointer;
+  transition: background-color 0.2s ease, box-shadow 0.2s ease, color 0.2s ease;
+}
+/* Hover niet alleen met kleur: ook een onderlijning en een zichtbare rand. */
+.knop:hover {
+  background: var(--kleur-accent-donker); color: #fff;
+  text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.25em;
+  box-shadow: 0 0 0 3px var(--kleur-lijn);
+}
+.knop--groot { min-height: 3.75rem; font-size: 1.2rem; padding-inline: 2rem; }
+.knop--tweede { background: transparent; color: var(--kleur-accent); }
+.knop--tweede:hover { background: var(--kleur-wit); color: var(--kleur-accent); }
+.sectie--groen .knop { background: var(--kleur-op-groen); color: var(--kleur-accent); border-color: var(--kleur-op-groen); }
+.sectie--groen .knop:hover { background: #fff; color: var(--kleur-accent); box-shadow: 0 0 0 3px rgba(255,255,255,.45); }
+.sectie--groen .knop--tweede { background: transparent; color: #fff; border-color: var(--kleur-op-groen); }
+.sectie--groen .knop--tweede:hover { background: rgba(255,255,255,.12); color: #fff; }
+
+/* ── Kaarten en blokken ───────────────────────────────────── */
+.kaart {
+  background: var(--kleur-wit); border: 1px solid var(--kleur-lijn); border-radius: var(--radius);
+  padding: clamp(1.5rem, 3vw, 2.25rem);
+}
+.kaart > :last-child { margin-bottom: 0; }
+.nota { border-left: 3px solid var(--kleur-accent-2); padding: 0.25rem 0 0.25rem 1.25rem; font-size: 1.1em; }
+.lijn { border: 0; border-top: 1px solid var(--kleur-lijn); margin: 0; }
+
+/* ── Formuliervelden ──────────────────────────────────────── */
+input:not([type="checkbox"]):not([type="radio"]), select, textarea {
+  width: 100%; min-height: 3.25rem; padding: 0.7rem 0.9rem;
+  font: inherit; color: var(--kleur-tekst);
+  background: var(--kleur-wit); border: 1.5px solid var(--kleur-lijn-sterk); border-radius: var(--radius);
+}
+label { display: block; font-weight: 600; margin-bottom: 0.35rem; }
+
+/* ── Beweging: alleen korte overgangen; volledig uit als de bezoeker dat vraagt ─── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}

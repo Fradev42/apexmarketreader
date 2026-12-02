@@ -1,0 +1,10 @@
+{
+  "name": "apex-market-reader-assets",
+  "private": true,
+  "description": "Front-end assets (fonts) for the static preview report. Python code lives in src/.",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@fontsource-variable/source-sans-3": "^5.3.1",
+    "@fontsource/libre-caslon-text": "^5.3.0"
+  }
+}

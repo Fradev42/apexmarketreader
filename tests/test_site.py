@@ -3,7 +3,15 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from apex_market_reader.importer import import_csv
-from apex_market_reader.site import BuildInfo, TestResults, build_site, format_money, read_junit
+from apex_market_reader.site import (
+    FONT_STYLESHEETS,
+    BuildInfo,
+    TestResults,
+    build_site,
+    copy_fonts,
+    format_money,
+    read_junit,
+)
 from tests.conftest import SAMPLE_CSV
 
 
@@ -33,7 +41,7 @@ def test_build_site(session: Session, tmp_path: Path) -> None:
         lint="success",
         tests=TestResults(tests=5, failures=0, errors=0, skipped=0),
     )
-    index = build_site(session, tmp_path / "site", info)
+    index, _ = build_site(session, tmp_path / "site", info, tmp_path / "no_node_modules")
     html = index.read_text(encoding="utf-8")
 
     assert "Carrera RS 2.7 Touring" in html
@@ -46,6 +54,9 @@ def test_build_site(session: Session, tmp_path: Path) -> None:
     assert "fully restored" in html  # enum values shown without underscores
     assert "feature/x" in html
     assert (tmp_path / "site" / "_headers").exists()
+    theme = (tmp_path / "site" / "apex-thema.css").read_text(encoding="utf-8")
+    assert "--kleur-accent: #1f3a2e" in theme
+    assert '<link rel="stylesheet" href="apex-thema.css">' in html
 
 
 def test_build_site_escapes_html(session: Session, tmp_path: Path) -> None:
@@ -54,6 +65,27 @@ def test_build_site_escapes_html(session: Session, tmp_path: Path) -> None:
         "auction_house,make,model\nHouse,<script>alert(1)</script>,Dino\n", encoding="utf-8"
     )
     import_csv(session, path, "Sample (fictitious)")
-    html = build_site(session, tmp_path / "site", BuildInfo()).read_text(encoding="utf-8")
+    index, _ = build_site(session, tmp_path / "site", BuildInfo(), tmp_path / "none")
+    html = index.read_text(encoding="utf-8")
     assert "<script>alert(1)</script>" not in html.lower()
     assert "&lt;script&gt;" in html.lower()
+
+
+def test_copy_fonts(tmp_path: Path) -> None:
+    node_modules = tmp_path / "node_modules"
+    for package, stylesheet in FONT_STYLESHEETS:
+        pkg = node_modules / package
+        (pkg / "files").mkdir(parents=True)
+        (pkg / "files" / "a-latin.woff2").write_bytes(b"font")
+        (pkg / "files" / "unused.woff2").write_bytes(b"font")
+        (pkg / "LICENSE").write_text("OFL", encoding="utf-8")
+        (pkg / stylesheet).write_text(
+            "@font-face{src:url(./files/a-latin.woff2) format('woff2')}", encoding="utf-8"
+        )
+
+    hrefs = copy_fonts(node_modules, tmp_path / "site")
+
+    assert hrefs == ["fonts/libre-caslon-text/400.css", "fonts/source-sans-3/wght.css"]
+    assert (tmp_path / "site/fonts/source-sans-3/files/a-latin.woff2").exists()
+    assert not (tmp_path / "site/fonts/source-sans-3/files/unused.woff2").exists()
+    assert copy_fonts(tmp_path / "missing", tmp_path / "site2") == []

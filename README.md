@@ -14,7 +14,8 @@ pydantic-settings, FastAPI (only `/health` so far), pytest, ruff, and `uv` for d
 
 ## Setup
 
-Requirements: Python 3.12, [uv](https://docs.astral.sh/uv/) and Docker (for Postgres).
+Requirements: Python 3.12, [uv](https://docs.astral.sh/uv/), Docker (for Postgres) and
+Node.js with npm (only for the fonts of the preview report).
 
 ```bash
 cp .env.example .env
@@ -110,8 +111,18 @@ workflow still builds the report and attaches it to the run as the `preview-site
 Build the report locally:
 
 ```bash
+npm ci
+```
+
+```bash
 uv run apex-mr build-site --out site
 ```
+
+The report uses the APEX theme: the rules are in [DESIGN.md](DESIGN.md), the stylesheet is
+`src/apex_market_reader/static/apex-thema.css` (unchanged from the theme package), and the
+fonts (Libre Caslon Text, Source Sans 3) come from the Fontsource npm packages. `build-site`
+copies the font files next to the page, so nothing loads from Google or another third
+party. Without `npm ci` the page falls back to system fonts.
 
 ## Data model
 
@@ -178,6 +189,7 @@ src/apex_market_reader/
   cli.py             `apex-mr` command
   api.py             FastAPI app (/health)
   site.py            static status report for preview deploys
+  static/apex-thema.css  APEX theme (see DESIGN.md)
 migrations/          Alembic
 tests/               pytest (unit + Postgres integration), fixtures/
 docs/csv-import.md   CSV format

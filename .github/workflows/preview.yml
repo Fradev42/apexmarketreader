@@ -56,6 +56,14 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install fonts (Fontsource)
+        run: npm ci
+
       - name: Create test database
         run: PGPASSWORD=apex psql -h localhost -U apex -d apex_market_reader -c "CREATE DATABASE apex_market_reader_test"
 
