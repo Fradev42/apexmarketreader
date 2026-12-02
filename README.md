@@ -100,6 +100,18 @@ price chart and a results chart, the lots table with sorting, search and filters
 inlined in the page), a data-quality section, and a collapsed technical section (tests,
 lint, schema). It only contains the fictitious sample data and says so at the top.
 
+Every normalised lot also gets its own page at `lots/<slug>/` (rows that failed validation
+have none), linked from the make in the lots table. It shows the key facts, the price against
+the pre-sale estimate (a range bar plus "13% above the low and 4% below the high estimate"),
+how complete the record is, a timeline of only the dates in the data, other lots of the same
+make and model (with a dot plot when their prices share a currency), originality and
+condition, and the raw source row in a collapsed section. Previous/next links follow the
+dashboard's default order (make, model, year). The slug is
+`<year>-<make>-<model>-<variant>-<first 8 hex chars of the raw row's content hash>`, e.g.
+`1971-citroen-ds-21-pallas-10d978c8`: it depends only on the source row, so it stays the same
+on every fresh CI build (database ids do not). On a collision a longer part of the hash is
+used. Page data is prepared in `src/apex_market_reader/lot_detail.py`.
+
 No exchange rates are stored yet, so prices are never converted: the highest and lowest
 sale are compared in EUR only (lots sold in EUR, or with a stored
 `result_price_eur_minor`), and the price chart groups lots by currency, each on its own
@@ -197,7 +209,8 @@ src/apex_market_reader/
   cli.py             `apex-mr` command
   api.py             FastAPI app (/health)
   dashboard.py       figures for the dashboard (sell-through, completeness, …)
-  site.py            static dashboard page for preview deploys
+  lot_detail.py      data for the lot pages (slugs, price vs estimate, comparables, …)
+  site.py            static dashboard and lot pages for preview deploys
   static/apex-thema.css  APEX theme (see DESIGN.md)
 migrations/          Alembic
 tests/               pytest (unit + Postgres integration), fixtures/

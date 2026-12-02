@@ -3,7 +3,8 @@
 Renders a static site at build time from ``vehicle_records`` / ``raw_records`` plus CI
 results. Sections, top to bottom: header, key figures, two charts, the lots table (with
 client-side sorting, search and filters in plain embedded JS), data quality, and a
-collapsed technical section. Read-only: it never writes to the database.
+collapsed technical section. Each lot also gets a page at ``lots/<slug>/`` (see
+:mod:`apex_market_reader.lot_detail`). Read-only: it never writes to the database.
 
 Styling follows the APEX theme (``DESIGN.md``): ``static/apex-thema.css`` (one fix, noted
 in its header), plus ``SITE_CSS`` built only from the theme's variables. Fonts come from
@@ -23,7 +24,7 @@ from importlib.resources import files
 from pathlib import Path
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from apex_market_reader import __version__
 from apex_market_reader.dashboard import (
@@ -42,8 +43,23 @@ from apex_market_reader.dashboard import (
     row_issues,
     sell_through,
 )
-from apex_market_reader.enums import NormalisationStatus, ResultStatus, TriState
+from apex_market_reader.enums import NormalisationStatus, ResultStatus, Steering, TriState
+from apex_market_reader.lot_detail import (
+    KNOWN,
+    MISSING,
+    NOT_APPLICABLE,
+    Comparables,
+    PriceVsEstimate,
+    assign_slugs,
+    comparables,
+    lot_completeness,
+    lot_slug_base,
+    money_range,
+    price_vs_estimate,
+    timeline_events,
+)
 from apex_market_reader.models import Base, RawRecord, Source, VehicleRecord
+from apex_market_reader.normalise.schemas import CSV_COLUMNS
 
 # (npm package, stylesheet inside it): the same files the theme README imports.
 FONT_STYLESHEETS: tuple[tuple[str, str], ...] = (
@@ -384,9 +400,15 @@ def _select(id_: str, label: str, options: Sequence[tuple[str, str]]) -> str:
     )
 
 
-def _lot_tr(r: LotRow) -> str:
+def _lot_tr(r: LotRow, slug: str) -> str:
     cells = []
     for (html, key), (_, _, css) in zip(lot_cells(r), LOT_COLUMNS, strict=True):
+        if not cells:  # the make cell links to the lot's own page
+            rest = " ".join(p for p in (r.model, r.variant, f"({r.year})" if r.year else "") if p)
+            html = (
+                f'<a href="{lot_href(slug)}">{html}<span class="visueel-verborgen"> '
+                f"{escape(rest)}: details</span></a>"
+            )
         tag = "th" if not cells else "td"
         scope = ' scope="row"' if tag == "th" else ""
         cls = f' class="{css}"' if css else ""
@@ -404,7 +426,7 @@ SORT_HINTS = {
 }
 
 
-def _lots_section(rows: Sequence[LotRow]) -> str:
+def _lots_section(rows: Sequence[LotRow], slugs: dict[int, str]) -> str:
     if not rows:
         return "<p>No lots imported.</p>"
     heads = "".join(
@@ -439,13 +461,13 @@ over it to see why.</p>
 </div>
 <p class="tabel-info"><span id="lot-telling" aria-live="polite">{len(rows)} lots</span>
 <span class="zacht">{len(LOT_COLUMNS)} columns; the table scrolls sideways, the make stays
-in view.</span></p>
+in view. Select a make to open that lot's page.</span></p>
 <div class="tabel-wrap" role="region" aria-labelledby="lots-titel" tabindex="0">
 <table id="lots" class="tabel tabel--lots">
 <caption class="visueel-verborgen">All lots. Use the buttons in the column headers to
 sort.</caption>
 <thead><tr>{heads}</tr></thead>
-<tbody>{"".join(_lot_tr(r) for r in rows)}</tbody></table></div>
+<tbody>{"".join(_lot_tr(r, slugs[r.id]) for r in rows)}</tbody></table></div>
 <p id="lot-leeg" hidden>No lots match these filters.</p>"""
 
 
@@ -562,6 +584,457 @@ def _technical(info: BuildInfo, counts: dict[str, int]) -> str:
 </details>"""
 
 
+# --------------------------------------------------------------------------- detail pages
+
+
+@dataclass(frozen=True)
+class SiteData:
+    """Everything the pages are rendered from, loaded once per build."""
+
+    lots: list[VehicleRecord]  # in the dashboard's default order
+    rows: list[LotRow]
+    slugs: dict[int, str]  # lot id -> slug
+    sources: list[str]
+
+
+def load_site_data(session: Session) -> SiteData:
+    lots = list(
+        session.scalars(
+            select(VehicleRecord)
+            .options(selectinload(VehicleRecord.raw_record), selectinload(VehicleRecord.source))
+            .order_by(
+                VehicleRecord.make,
+                VehicleRecord.model,
+                VehicleRecord.model_year,
+                VehicleRecord.id,
+            )
+        )
+    )
+    slugs = assign_slugs(
+        [
+            (
+                lot.id,
+                lot_slug_base(lot.model_year, lot.make, lot.model, lot.variant),
+                lot.raw_record.content_hash,
+            )
+            for lot in lots
+        ]
+    )
+    sources = list(session.scalars(select(Source.name).order_by(Source.name)))
+    return SiteData(lots, [lot_row(lot) for lot in lots], slugs, sources)
+
+
+def lot_href(slug: str, root: str = "") -> str:
+    """Link to a lot page. ``root`` leads back to the site root (``../../`` from a lot)."""
+    return f"{root}lots/{slug}/"
+
+
+def _year_title(r: LotRow) -> str:
+    return f"{r.year} {r.title}" if r.year else r.title
+
+
+def _lot_page_header(
+    lot: VehicleRecord,
+    row: LotRow,
+    neighbours: tuple[LotRow | None, LotRow | None],
+    slugs: dict[int, str],
+) -> str:
+    year = f'<span class="titel-jaar">{lot.model_year}</span> ' if lot.model_year else ""
+    variant = f' <span class="titel-variant">{escape(lot.variant)}</span>' if lot.variant else ""
+    return f"""
+<header class="sectie sectie--kop"><div class="wrap">
+<nav class="kruimels" aria-label="Breadcrumb"><ol>
+<li><a href="../../">Dashboard</a></li>
+<li><a href="../../#lots-titel">All lots</a></li>
+<li aria-current="page">{escape(_year_title(row))}</li>
+</ol></nav>
+<p class="kop-badge">{_label("Sample data · fictitious", "voorbeeld")}</p>
+<h1 class="lot-titel">{year}{escape(lot.make)} {escape(lot.model)}{variant}</h1>
+<p class="lot-status">{_label(result_label(row.result), _RESULT_KIND[row.result])}
+<span class="zacht">{_t(row.auction_house)}{
+        f" · {escape(format_date(row.sale_date))}" if row.sale_date else ""
+    }</span></p>
+<p class="nota nota--klein">This lot comes from the <strong>fictitious</strong> test file
+<code>tests/fixtures/sample_auction_results.csv</code>. It is not real auction data.</p>
+{_pager(neighbours, slugs)}
+</div></header>"""
+
+
+def _pager(neighbours: tuple[LotRow | None, LotRow | None], slugs: dict[int, str]) -> str:
+    prev, nxt = neighbours
+
+    def link(r: LotRow | None, rel: str, text: str) -> str:
+        if r is None:
+            return f'<span class="blader blader--{rel} blader--leeg zacht">No {text.lower()}</span>'
+        arrow = "← " if rel == "prev" else ""
+        arrow_after = " →" if rel == "next" else ""
+        return (
+            f'<a class="blader blader--{rel}" rel="{rel}" href="{lot_href(slugs[r.id], "../../")}">'
+            f'<span class="zacht blok">{arrow}{text}{arrow_after}</span>'
+            f"{escape(_year_title(r))}</a>"
+        )
+
+    return (
+        '<nav class="bladeren" aria-label="Previous and next lot (dashboard order)">'
+        f"{link(prev, 'prev', 'Previous lot')}{link(nxt, 'next', 'Next lot')}</nav>"
+    )
+
+
+def _fact(label: str, value: str) -> str:
+    return f"<div><dt>{escape(label)}</dt><dd>{value}</dd></div>"
+
+
+def _key_facts(lot: VehicleRecord, row: LotRow) -> str:
+    if row.price_minor is not None and row.currency is not None:
+        price = escape(format_money(row.price_minor, row.currency))
+        price += f'<span class="zacht blok">{escape(row.price_basis or "")}</span>'
+        if row.price_is_converted and row.price_eur_minor is not None:
+            eur = format_money(row.price_eur_minor, "EUR")
+            price += f'<span class="zacht blok">≈ {escape(eur)} (stored conversion)</span>'
+        elif row.currency != "EUR":
+            price += '<span class="zacht blok">No EUR value: no exchange rate stored</span>'
+    else:
+        price = _missing(_NO_PRICE_WHY.get(row.result, "Price not stated in the source"))
+    estimate = money_range(row.estimate_low_minor, row.estimate_high_minor, row.currency)
+    mileage, _ = _mileage_cell(row)
+    return f"""
+<dl class="feiten feiten--groot">
+{_fact("Price", price)}
+{_fact("Estimate", _t(estimate, "No estimate stated"))}
+{_fact("Mileage", mileage)}
+{_fact("Auction house", _t(row.auction_house))}
+{_fact("Sale", _t(lot.sale_name))}
+{_fact("Location", _t(row.location))}
+{_fact("Sale date", _t(format_date(row.sale_date)))}
+{_fact("Lot number", _t(lot.lot_number))}
+</dl>"""
+
+
+def _pct_x(value: int, d0: float, d1: float) -> float:
+    """Map an amount to an x position in percent, leaving room for labels at the edges."""
+    return 6 + 88 * (value - d0) / (d1 - d0)
+
+
+def _clamp(x: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, x))
+
+
+def _range_svg(pve: PriceVsEstimate) -> str:
+    values = [v for v in (pve.low_minor, pve.high_minor, pve.price_minor) if v is not None]
+    lo_v, hi_v = min(values), max(values)
+    spread = (hi_v - lo_v) or max(hi_v * 0.1, 1)
+    d0, d1 = lo_v - spread * 0.3, hi_v + spread * 0.3
+    parts = ['<line class="as" x1="2%" x2="98%" y1="58" y2="58"/>']
+    lo, hi = pve.low_minor, pve.high_minor
+    if lo is not None and hi is not None:
+        x0, x1 = _pct_x(lo, d0, d1), _pct_x(hi, d0, d1)
+        parts.append(
+            f'<rect class="schatting" x="{x0:.2f}%" y="46" width="{max(x1 - x0, 0.4):.2f}%" '
+            'height="24" rx="2"/>'
+        )
+        if x1 - x0 < 16:
+            mid = _clamp((x0 + x1) / 2, 10, 90)
+            parts.append(f'<text class="as-label" x="{mid:.2f}%" y="96">estimate</text>')
+        else:
+            parts.append(f'<text class="as-label" x="{_clamp(x0, 6, 94):.2f}%" y="96">low</text>')
+            parts.append(f'<text class="as-label" x="{_clamp(x1, 6, 94):.2f}%" y="96">high</text>')
+    single = (lo, "low") if hi is None else (hi, "high") if lo is None else (None, "")
+    for bound, word in (single,):
+        if bound is not None:
+            x = _pct_x(bound, d0, d1)
+            parts.append(f'<line class="grens" x1="{x:.2f}%" x2="{x:.2f}%" y1="44" y2="72"/>')
+            parts.append(f'<text class="as-label" x="{_clamp(x, 6, 94):.2f}%" y="96">{word}</text>')
+    if pve.price_minor is not None:
+        x = _pct_x(pve.price_minor, d0, d1)
+        parts.append(f'<line class="prijs-lijn" x1="{x:.2f}%" x2="{x:.2f}%" y1="30" y2="80"/>')
+        parts.append(f'<circle class="prijs-punt" cx="{x:.2f}%" cy="58" r="7"/>')
+        parts.append(
+            f'<text class="prijs-label" x="{_clamp(x, 13, 87):.2f}%" y="22">sale price</text>'
+        )
+    desc = [pve.summary + "."]
+    if lo is not None or hi is not None:
+        desc.append(f"Estimate {money_range(lo, hi, pve.currency)}.")
+    if pve.price_minor is not None:
+        desc.append(f"Sale price {format_money(pve.price_minor, pve.currency)}.")
+    return (
+        '<svg class="spanne" width="100%" height="104" role="img" '
+        'aria-labelledby="pve-titel pve-desc"><title id="pve-titel">Sale price compared with '
+        f'the pre-sale estimate</title><desc id="pve-desc">{escape(" ".join(desc))}</desc>'
+        f"{''.join(parts)}</svg>"
+    )
+
+
+def _price_vs_estimate(row: LotRow) -> str:
+    pve = price_vs_estimate(row)
+    if pve.state in ("nothing", "no_estimate"):
+        return f'<p class="leeg-blok">{escape(pve.summary)}</p>'
+    lines = [
+        _fact("Estimate", _t(money_range(pve.low_minor, pve.high_minor, pve.currency))),
+        _fact(
+            "Sale price",
+            escape(format_money(pve.price_minor, pve.currency))
+            if pve.price_minor is not None
+            else _missing(pve.summary),
+        ),
+    ]
+    if pve.state == "no_price":
+        summary = f'<p class="leeg-blok">{escape(pve.summary)} Only the estimate is shown.</p>'
+    else:
+        summary = f'<p class="uitkomst">{escape(pve.summary)}.</p>'
+    basis = ""
+    if pve.price_minor is not None and row.price_basis:
+        basis = (
+            f'<p class="zacht">Price basis: {escape(row.price_basis)}. The record does not say '
+            "whether the estimate includes the buyer's premium.</p>"
+        )
+    legend = (
+        '<p class="legenda zacht" aria-hidden="true"><span class="legenda-vlak"></span> estimate, '
+        "low to high"
+        + (' <span class="legenda-punt"></span> sale price' if pve.price_minor is not None else "")
+        + "</p>"
+    )
+    return f'{summary}{_range_svg(pve)}{legend}<dl class="feiten">{"".join(lines)}</dl>{basis}'
+
+
+_CHECK_SIGN = {KNOWN: "✓", MISSING: "✗", NOT_APPLICABLE: "—"}
+_CHECK_WORD = {KNOWN: "Known", MISSING: "Missing", NOT_APPLICABLE: "Not applicable"}
+
+
+def _completeness(lot: VehicleRecord) -> str:
+    comp = lot_completeness(lot)
+    share = comp.score or 0
+    items = "".join(
+        f'<li class="check check--{c.status}"><span class="check-teken" aria-hidden="true">'
+        f"{_CHECK_SIGN[c.status]}</span><span>{escape(c.label)}"
+        f"{f' <span class="zacht">({escape(c.note)})</span>' if c.note else ''}</span>"
+        f'<span class="check-woord">{_CHECK_WORD[c.status]}</span></li>'
+        for c in comp.checks
+    )
+    text = f"{comp.known} of {comp.applicable} key facts known"
+    return f"""
+<p class="uitkomst">{text} ({_percent(comp.score)})</p>
+<div class="meter" role="img" aria-label="{text}"><span style="width:{share:.0%}"></span></div>
+<ul class="checklijst">{items}</ul>"""
+
+
+def _timeline(lot: VehicleRecord) -> str:
+    events = timeline_events(lot, lot.raw_record)
+    if not events:
+        return '<p class="leeg-blok">No dates in the data.</p>'
+    items = "".join(
+        f'<li><time datetime="{e.when.year if len(e.label) == 4 else e.when.isoformat()}">'
+        f'{escape(e.label)}</time><span class="tijd-titel">{escape(e.title)}</span>'
+        f"{f'<span class="zacht blok">{escape(e.note)}</span>' if e.note else ''}</li>"
+        for e in events
+    )
+    return (
+        f'<ol class="tijdlijn">{items}</ol><p class="zacht">Only dates stated in the data are '
+        "shown, in order; the spacing is not to scale.</p>"
+    )
+
+
+def _dot_plot(comps: Comparables) -> str:
+    points = comps.plotted
+    currency = comps.this.currency
+    amounts = [r.price_minor or 0 for r in points]
+    lo_v, hi_v = min(amounts), max(amounts)
+    spread = (hi_v - lo_v) or max(hi_v * 0.1, 1)
+    d0, d1 = lo_v - spread * 0.05, hi_v + spread * 0.05
+    marks = ['<line class="as" x1="2%" x2="98%" y1="50" y2="50"/>']
+    for r in sorted(points, key=lambda r: r.id == comps.this.id):  # this lot drawn last
+        x = 4 + 92 * ((r.price_minor or 0) - d0) / (d1 - d0)
+        tip = f"{_year_title(r)}: {format_money(r.price_minor, currency)}"
+        if r.id == comps.this.id:
+            marks.append(
+                f'<circle class="punt punt--dit" cx="{x:.2f}%" cy="50" r="10">'
+                f"<title>This lot. {escape(tip)}</title></circle>"
+                f'<text class="prijs-label" x="{_clamp(x, 10, 90):.2f}%" y="24">this lot</text>'
+            )
+        else:
+            marks.append(
+                f'<circle class="punt" cx="{x:.2f}%" cy="50" r="7"><title>{escape(tip)}</title>'
+                "</circle>"
+            )
+    marks.append(
+        f'<text class="as-label as-label--begin" x="2%" y="86">'
+        f"{escape(format_money(lo_v, currency))}</text>"
+        f'<text class="as-label as-label--eind" x="98%" y="86">'
+        f"{escape(format_money(hi_v, currency))}</text>"
+    )
+    desc = "; ".join(
+        f"{_year_title(r)}{' (this lot)' if r.id == comps.this.id else ''}: "
+        f"{format_money(r.price_minor, currency)}"
+        for r in points
+    )
+    return (
+        '<svg class="stippen" width="100%" height="96" role="img" '
+        'aria-labelledby="stip-titel stip-desc"><title id="stip-titel">Sale prices of this '
+        f'make and model in {escape(currency or "")}</title><desc id="stip-desc">{escape(desc)}'
+        f"</desc>{''.join(marks)}</svg>"
+        '<p class="legenda zacht" aria-hidden="true"><span class="legenda-punt legenda-punt--dit">'
+        '</span> this lot <span class="legenda-punt legenda-punt--ander"></span> other lots</p>'
+    )
+
+
+def _comparables(row: LotRow, rows: Sequence[LotRow], slugs: dict[int, str]) -> str:
+    comps = comparables(row, rows)
+    model = f"{row.make} {row.model}"
+    if not comps.lots:
+        return (
+            f'<p class="leeg-blok">No comparable lots in the data yet (no other {escape(model)}).'
+            "</p>"
+        )
+    trs = "".join(
+        f'<tr><th scope="row"><a href="{lot_href(slugs[r.id], "../../")}">{escape(r.title)}</a>'
+        f"</th><td>{_t(r.year)}</td>"
+        f"<td>{_label(result_label(r.result), _RESULT_KIND[r.result])}</td>"
+        f'<td class="bedrag">{_price_cell(r)[0]}</td></tr>'
+        for r in comps.lots
+    )
+    table = f"""
+<div class="tabel-wrap" role="region" aria-label="Comparable lots" tabindex="0">
+<table class="tabel tabel--vergelijk"><caption class="visueel-verborgen">Other lots of the
+same make and model</caption><thead><tr><th scope="col">Lot</th><th scope="col">Year</th>
+<th scope="col">Result</th><th scope="col" class="bedrag">Price</th></tr></thead>
+<tbody>{trs}</tbody></table></div>"""
+    if comps.can_plot:
+        cur = escape(row.currency or "")
+        skipped = ""
+        if comps.other_currency:
+            n = len(comps.other_currency)
+            others = escape(", ".join(sorted({r.currency or "" for r in comps.other_currency})))
+            skipped = (
+                f" Not plotted: {n} {'sale' if n == 1 else 'sales'} in {others}; no exchange "
+                "rates are stored."
+            )
+        plot = (
+            f'<p class="zacht">Sale prices in {cur}, this lot highlighted.{skipped}</p>'
+            f"{_dot_plot(comps)}"
+        )
+    else:
+        others = sorted({r.currency or "" for r in comps.other_currency})
+        if others:
+            why = (
+                f"The other prices are in {escape(', '.join(others))}, not "
+                f"{escape(row.currency or 'this currency')}, and no exchange rates are stored."
+            )
+        else:
+            why = f"There is no other sale price in {escape(row.currency or 'this currency')}."
+        plot = f'<p class="leeg-blok">No price chart: {why}</p>'
+    noun = "lot" if len(comps.lots) == 1 else "lots"
+    return f"<p>{len(comps.lots)} other {noun} of the {escape(model)} in the data.</p>{table}{plot}"
+
+
+_STEERING = {Steering.LHD: "Left-hand drive", Steering.RHD: "Right-hand drive"}
+
+
+def _condition(lot: VehicleRecord) -> str:
+    facts = [
+        ("Matching numbers", _tristate(lot.matching_numbers)),
+        ("Restoration", _words(lot.restoration_status.value)),
+        ("Body style", lot.body_style),
+        ("Exterior colour", lot.colour_exterior),
+        ("Interior colour", lot.colour_interior),
+        ("Steering", _STEERING.get(lot.steering, "")),
+        ("Transmission", _words(lot.transmission.value)),
+        ("Chassis number", lot.chassis_number),
+        ("Engine number", lot.engine_number),
+        ("First registration", lot.first_registration_year),
+        ("Number of owners", lot.number_of_owners),
+    ]
+    notes = [
+        ("Condition notes", lot.condition_notes),
+        ("Provenance", lot.provenance_notes),
+        ("Documentation", lot.documentation_notes),
+    ]
+    short = "".join(_fact(k, _t(v)) for k, v in facts)
+    long = "".join(_fact(k, _t(v)) for k, v in notes)
+    return f'<dl class="feiten">{short}</dl><dl class="feiten feiten--notities">{long}</dl>'
+
+
+def _source_data(lot: VehicleRecord) -> str:
+    raw = lot.raw_record
+    payload = raw.payload or {}
+    keys = [k for k in CSV_COLUMNS if k in payload] + sorted(set(payload) - set(CSV_COLUMNS))
+    trs = "".join(
+        f'<tr><th scope="row"><code>{escape(k)}</code></th>'
+        f"<td>{_t(payload[k], 'Empty in the source file')}</td></tr>"
+        for k in keys
+    )
+    imported = format_date(raw.imported_at.date()) if raw.imported_at else ""
+    return f"""
+<details class="kaart technisch">
+<summary>Source data</summary>
+<dl class="feiten">
+{_fact("Source", escape(lot.source.name))}
+{_fact("Imported", _t(imported))}
+{_fact("Origin", _t(raw.origin))}
+</dl>
+<p class="zacht">The row exactly as it was imported, before normalisation.</p>
+<div class="tabel-wrap tabel-wrap--smal" role="region" aria-label="Raw record" tabindex="0">
+<table class="tabel tabel--bron"><caption class="visueel-verborgen">Raw record, field by
+field</caption><thead><tr><th scope="col">Field</th><th scope="col">Value</th></tr></thead>
+<tbody>{trs}</tbody></table></div>
+</details>"""
+
+
+def render_lot_page(data: SiteData, index: int, font_stylesheets: list[str] | None = None) -> str:
+    lot, row = data.lots[index], data.rows[index]
+    prev = data.rows[index - 1] if index > 0 else None
+    nxt = data.rows[index + 1] if index + 1 < len(data.rows) else None
+    body = f"""
+{_lot_page_header(lot, row, (prev, nxt), data.slugs)}
+<main>
+<section class="sectie sectie--kpi" aria-labelledby="feiten-titel"><div class="wrap">
+<h2 id="feiten-titel">Key facts</h2>
+{_key_facts(lot, row)}
+</div></section>
+<section class="sectie sectie--vlak" aria-label="Price and completeness"><div class="wrap">
+<div class="detail-raster">
+<section class="kaart" aria-labelledby="pve-kop"><h2 id="pve-kop">Price vs estimate</h2>
+{_price_vs_estimate(row)}</section>
+<section class="kaart" aria-labelledby="compleet-kop"><h2 id="compleet-kop">Completeness</h2>
+{_completeness(lot)}</section>
+</div></div></section>
+<section class="sectie" aria-labelledby="tijd-titel"><div class="wrap">
+<div class="detail-raster">
+<section aria-labelledby="tijd-titel"><h2 id="tijd-titel">Timeline</h2>{_timeline(lot)}</section>
+<section aria-labelledby="vergelijk-titel"><h2 id="vergelijk-titel">Comparable lots</h2>
+{_comparables(row, data.rows, data.slugs)}</section>
+</div></div></section>
+<section class="sectie sectie--vlak" aria-labelledby="staat-titel"><div class="wrap">
+<h2 id="staat-titel">Originality and condition</h2>
+{_condition(lot)}
+</div></section>
+<section class="sectie" aria-label="Source data"><div class="wrap">
+{_source_data(lot)}
+<p class="terug"><a href="../../#lots-titel">← Back to all lots</a></p>
+</div></section>
+</main>"""
+    return _page(f"{_year_title(row)} · APEX Market Reader", body, "../../", font_stylesheets)
+
+
+def _page(
+    title: str, body: str, root: str, font_stylesheets: list[str] | None, script: str = ""
+) -> str:
+    links = "".join(
+        f'<link rel="stylesheet" href="{escape(root + href)}">\n' for href in font_stylesheets or []
+    )
+    js = f"<script>{script}</script>\n" if script else ""
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>{escape(title)}</title>
+{links}<link rel="stylesheet" href="{root}apex-thema.css">
+<link rel="stylesheet" href="{root}site.css">
+</head>
+<body>
+{body}
+{js}</body></html>
+"""
+
+
 # --------------------------------------------------------------------------- assets
 
 # Page-specific additions. Only theme variables; no new colours (see DESIGN.md).
@@ -676,6 +1149,78 @@ th[aria-sort="ascending"],th[aria-sort="descending"]{color:var(--kleur-accent)}
 .kolommen{columns:2;margin:.75rem 0 0;max-width:none}
 @media (max-width:40em){.kolommen{columns:1}}
 code{font-size:.9em;overflow-wrap:anywhere}
+/* Lot detail pages */
+.tabel--lots .vast a{color:inherit;text-underline-offset:.2em}
+.kruimels ol{list-style:none;display:flex;flex-wrap:wrap;gap:.25rem .5rem;padding:0;
+  margin:0 0 1.25rem;max-width:none;font-size:1rem}
+.kruimels li+li::before{content:"/";margin-right:.5rem;color:var(--kleur-tekst-zacht)}
+.kruimels [aria-current]{color:var(--kleur-tekst-zacht)}
+.lot-titel{margin-bottom:.5rem}
+.titel-jaar{color:var(--kleur-tekst-zacht)}
+.titel-variant{display:block;font-size:.6em;line-height:1.3;color:var(--kleur-tekst-zacht)}
+.lot-status{display:flex;flex-wrap:wrap;gap:.25rem .75rem;align-items:baseline}
+.bladeren{display:grid;gap:.75rem 1.5rem;grid-template-columns:1fr 1fr;margin-top:1.5rem;
+  max-width:none}
+.blader{display:block;padding:.6rem .9rem;border:1px solid var(--kleur-lijn);
+  border-radius:var(--radius);background:var(--kleur-wit)}
+.blader--next{text-align:right}
+.blader--leeg{border-style:dashed;background:none}
+@media (max-width:40em){.bladeren{grid-template-columns:1fr}.blader--next{text-align:left}}
+.feiten--groot dd{font-size:1.1rem}
+.feiten--groot dd .zacht{font-weight:400}
+.feiten--notities{grid-template-columns:1fr}
+.feiten--notities dd{font-weight:400}
+.detail-raster{display:grid;gap:1.5rem}
+.detail-raster>*{min-width:0}
+@media (min-width:64em){.detail-raster{grid-template-columns:1fr 1fr;align-items:start}}
+.detail-raster>section>h2,.detail-raster .kaart>h2{font-size:1.5rem}
+.uitkomst{font-weight:650;color:var(--kleur-accent)}
+.leeg-blok{color:var(--kleur-tekst-zacht);border:1px dashed var(--kleur-lijn-sterk);
+  border-radius:var(--radius);padding:.75rem 1rem}
+.spanne,.stippen{display:block;overflow:visible;margin:.5rem 0}
+.spanne text,.stippen text{font-family:var(--font-tekst);font-size:16px;
+  fill:var(--kleur-tekst);text-anchor:middle}
+.spanne .as-label,.stippen .as-label{fill:var(--kleur-tekst-zacht)}
+.stippen .as-label--begin{text-anchor:start}
+.stippen .as-label--eind{text-anchor:end}
+.spanne .prijs-label,.stippen .prijs-label{font-weight:650}
+.as{stroke:var(--kleur-lijn-sterk);stroke-width:2}
+.schatting{fill:var(--kleur-vlak);stroke:var(--kleur-accent-2);stroke-width:2}
+.grens{stroke:var(--kleur-accent-2);stroke-width:3}
+.prijs-lijn{stroke:var(--kleur-accent);stroke-width:3}
+.prijs-punt{fill:var(--kleur-accent);stroke:var(--kleur-wit);stroke-width:2}
+.punt{fill:var(--kleur-wit);stroke:var(--kleur-tekst-zacht);stroke-width:2}
+.punt--dit{fill:var(--kleur-accent);stroke:var(--kleur-accent)}
+.legenda-vlak,.legenda-punt{display:inline-block;vertical-align:middle}
+.legenda-vlak{width:1.6rem;height:.9rem;background:var(--kleur-vlak);
+  border:2px solid var(--kleur-accent-2)}
+.legenda-punt{width:.9rem;height:.9rem;border-radius:50%;background:var(--kleur-accent);
+  margin-left:.75rem}
+.legenda-punt--dit{margin-left:0}
+.legenda-punt--ander{background:var(--kleur-wit);border:2px solid var(--kleur-tekst-zacht)}
+.meter{height:.9rem;background:var(--kleur-vlak);border:1px solid var(--kleur-lijn);
+  border-radius:2px;margin:.5rem 0 1rem}
+.meter span{display:block;height:100%;background:var(--kleur-accent)}
+.checklijst{list-style:none;padding:0;margin:0;max-width:none}
+.check{display:grid;grid-template-columns:1.5rem 1fr auto;gap:.5rem;align-items:baseline;
+  padding:.45rem 0;border-bottom:1px solid var(--kleur-lijn)}
+.check:last-child{border-bottom:0}
+.check-teken{font-weight:700;text-align:center}
+.check--known .check-teken{color:var(--kleur-accent)}
+.check--missing .check-teken{color:var(--kleur-accent-2)}
+.check--not_applicable{color:var(--kleur-tekst-zacht)}
+.check-woord{font-size:.95rem;font-weight:600}
+.tijdlijn{list-style:none;padding:0 0 0 1.5rem;margin:0 0 1rem;border-left:2px solid
+  var(--kleur-lijn-sterk);max-width:none}
+.tijdlijn li{position:relative;padding:0 0 1rem}
+.tijdlijn li::before{content:"";position:absolute;left:calc(-1.5rem - 7px);top:.45rem;
+  width:12px;height:12px;border-radius:50%;background:var(--kleur-wit);
+  border:2px solid var(--kleur-accent)}
+.tijdlijn time{display:block;font-weight:650;color:var(--kleur-accent)}
+.tijd-titel{display:block}
+.tabel--vergelijk{min-width:30rem}
+.tabel--bron td{overflow-wrap:anywhere}
+.terug{margin-top:1.5rem}
 """
 
 # Sorting, search and filters for the lots table: plain JS, inlined in the page, no
@@ -778,15 +1323,12 @@ def render_site(
     info: BuildInfo,
     font_stylesheets: list[str] | None = None,
     now: dt.datetime | None = None,
+    data: SiteData | None = None,
 ) -> str:
     now = now or dt.datetime.now(dt.UTC)
-    lots = session.scalars(
-        select(VehicleRecord).order_by(
-            VehicleRecord.make, VehicleRecord.model, VehicleRecord.model_year, VehicleRecord.id
-        )
-    ).all()
-    rows = [lot_row(lot) for lot in lots]
-    comp = completeness(rows, lots)
+    data = data or load_site_data(session)
+    rows = data.rows
+    comp = completeness(rows, data.lots)
     counts = {
         "lots": len(rows),
         "raw": session.scalar(select(func.count()).select_from(RawRecord)) or 0,
@@ -797,20 +1339,8 @@ def render_site(
         )
         or 0,
     }
-    sources = list(session.scalars(select(Source.name).order_by(Source.name)))
-    links = "".join(
-        f'<link rel="stylesheet" href="{escape(href)}">\n' for href in font_stylesheets or []
-    )
-    return f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow">
-<title>APEX Market Reader</title>
-{links}<link rel="stylesheet" href="apex-thema.css">
-<link rel="stylesheet" href="site.css">
-</head>
-<body>
-{_header(info, now, len(rows), sources)}
+    body = f"""
+{_header(info, now, len(rows), data.sources)}
 <main>
 {_kpis(rows, comp)}
 <section class="sectie sectie--vlak" aria-labelledby="grafieken-titel"><div class="wrap">
@@ -819,7 +1349,7 @@ def render_site(
 </div></section>
 <section class="sectie" aria-labelledby="lots-titel"><div class="wrap">
 <h2 id="lots-titel">All lots</h2>
-{_lots_section(rows)}
+{_lots_section(rows, data.slugs)}
 </div></section>
 <section class="sectie sectie--vlak" aria-labelledby="kwaliteit-titel"><div class="wrap">
 <h2 id="kwaliteit-titel">Data quality</h2>
@@ -828,10 +1358,8 @@ def render_site(
 <section class="sectie" aria-label="Technical details"><div class="wrap">
 {_technical(info, counts)}
 </div></section>
-</main>
-<script>{SITE_JS}</script>
-</body></html>
-"""
+</main>"""
+    return _page("APEX Market Reader", body, "", font_stylesheets, SITE_JS)
 
 
 def build_site(
@@ -843,8 +1371,17 @@ def build_site(
     theme = files("apex_market_reader").joinpath("static/apex-thema.css")
     (out_dir / "apex-thema.css").write_text(theme.read_text(encoding="utf-8"), encoding="utf-8")
     (out_dir / "site.css").write_text(SITE_CSS.lstrip(), encoding="utf-8")
+    data = load_site_data(session)
     index = out_dir / "index.html"
-    index.write_text(render_site(session, info, fonts), encoding="utf-8")
+    index.write_text(render_site(session, info, fonts, data=data), encoding="utf-8")
+    # One page per normalised lot. Rows that failed validation have no lot, so no page.
+    lots_dir = out_dir / "lots"
+    if lots_dir.exists():
+        shutil.rmtree(lots_dir)  # drop pages of lots that no longer exist
+    for i, lot in enumerate(data.lots):
+        page = lots_dir / data.slugs[lot.id] / "index.html"
+        page.parent.mkdir(parents=True)
+        page.write_text(render_lot_page(data, i, fonts), encoding="utf-8")
     # Cloudflare Pages: keep previews out of search engines.
     (out_dir / "_headers").write_text("/*\n  X-Robots-Tag: noindex\n", encoding="utf-8")
     return index, bool(fonts)
