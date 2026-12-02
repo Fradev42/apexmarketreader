@@ -4,8 +4,9 @@ Renders a small static site from the database plus CI results: build info, test 
 outcome, the imported lots, rows that failed validation, and the schema. Read-only: it
 never writes to the database.
 
-Styling follows the APEX theme (``DESIGN.md``): ``static/apex-thema.css`` unchanged, plus
-a few report-specific rules in ``SITE_CSS`` built only from the theme's variables. Fonts
+Styling follows the APEX theme (``DESIGN.md``): ``static/apex-thema.css`` (one fix, noted
+in its header), plus a few report-specific rules in ``SITE_CSS`` built only from the
+theme's variables. Fonts
 come from the Fontsource npm packages (``npm ci``) and are copied next to the page, so
 nothing loads from third-party servers.
 """

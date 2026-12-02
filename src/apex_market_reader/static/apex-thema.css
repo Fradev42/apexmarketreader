@@ -2,6 +2,8 @@
    APEX-thema: kleuren, typografie, knoppen en basisblokken.
    Losstaand CSS-bestand, werkt in elk project (HTML, Astro, React, Vue, ...).
    Bron: www.apexcollectioncare.be (src/styles/global.css). Regels: DESIGN.md.
+   Afwijking van het origineel: .bovenschrift is max(0.85rem, 16px) i.p.v. 0.85rem,
+   zodat het op smartphones niet onder 16 px zakt (DESIGN.md). Ook in de bron overnemen.
 
    Lettertypes apart laden (zie README.md):
    - Libre Caslon Text 400 (titels)
@@ -111,7 +113,7 @@ a:hover { text-decoration-thickness: 2px; color: var(--kleur-accent-2); }
 
 .bovenschrift {
   display: block; margin-bottom: 0.75rem;
-  font-family: var(--font-tekst); font-size: 0.85rem; font-weight: 600;
+  font-family: var(--font-tekst); font-size: max(0.85rem, 16px); font-weight: 600; /* nooit < 16 px */
   letter-spacing: 0.14em; text-transform: uppercase; color: var(--kleur-accent-2);
 }
 .sectie--groen .bovenschrift { color: #e9dcc7; }
