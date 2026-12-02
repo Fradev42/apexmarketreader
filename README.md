@@ -94,9 +94,16 @@ the tests, ruff and the sample import, then renders a static status report with
 - each deploy also gets its own fixed URL, listed in the run summary on GitHub
 - `main`: `https://apex-market-reader.pages.dev`
 
-The report shows the build (branch, commit), test and lint results, the imported lots,
-the rows that failed validation and the schema. It only contains the fictitious sample
-data. Pages URLs are public; put the project behind Cloudflare Access if that matters.
+The page is a static dashboard, generated at build time (no backend): key figures
+(lots, sell-through, highest and lowest sale, how often matching numbers are known), a
+price chart and a results chart, the lots table with sorting, search and filters (plain JS
+inlined in the page), a data-quality section, and a collapsed technical section (tests,
+lint, schema). It only contains the fictitious sample data and says so at the top.
+
+No exchange rates are stored yet, so prices are never converted: the highest and lowest
+sale are compared in EUR only (lots sold in EUR, or with a stored
+`result_price_eur_minor`), and the price chart groups lots by currency, each on its own
+scale. Figures are derived in `src/apex_market_reader/dashboard.py`. Pages URLs are public; put the project behind Cloudflare Access if that matters.
 
 One-off setup in GitHub (Settings → Secrets and variables → Actions → New repository secret):
 
@@ -189,7 +196,8 @@ src/apex_market_reader/
   importer.py        import_csv and renormalise
   cli.py             `apex-mr` command
   api.py             FastAPI app (/health)
-  site.py            static status report for preview deploys
+  dashboard.py       figures for the dashboard (sell-through, completeness, …)
+  site.py            static dashboard page for preview deploys
   static/apex-thema.css  APEX theme (see DESIGN.md)
 migrations/          Alembic
 tests/               pytest (unit + Postgres integration), fixtures/

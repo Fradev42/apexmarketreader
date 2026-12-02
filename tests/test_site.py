@@ -9,17 +9,9 @@ from apex_market_reader.site import (
     TestResults,
     build_site,
     copy_fonts,
-    format_money,
     read_junit,
 )
 from tests.conftest import SAMPLE_CSV
-
-
-def test_format_money() -> None:
-    assert format_money(62_100_000, "EUR") == "EUR 621\u202f000"
-    assert format_money(9_850_050, "GBP") == "GBP 98\u202f500.50"
-    assert format_money(1_500_000, "JPY") == "JPY 1\u202f500\u202f000"
-    assert format_money(None, "EUR") == "\u2014"
 
 
 def test_read_junit(tmp_path: Path) -> None:
@@ -45,13 +37,13 @@ def test_build_site(session: Session, tmp_path: Path) -> None:
     html = index.read_text(encoding="utf-8")
 
     assert "Carrera RS 2.7 Touring" in html
-    assert "EUR 621\u202f000" in html
+    assert "EUR 621,000" in html
     assert "cannot read an amount from" in html  # failed row is shown with reason
-    assert "sample_auction_results.csv:row 19" in html
+    assert "<td>19</td><td>result_price</td><td>about thirty thousand</td>" in html
     assert "https://github.com/example/repo/commit/abcdef1234567" in html
     assert "fictitious" in html
     assert "<code>vehicle_records</code>" in html
-    assert "fully restored" in html  # enum values shown without underscores
+    assert "Fully restored" in html  # enum values shown as words
     assert "feature/x" in html
     assert (tmp_path / "site" / "_headers").exists()
     theme = (tmp_path / "site" / "apex-thema.css").read_text(encoding="utf-8")
