@@ -44,7 +44,6 @@ def test_build_site(session: Session, tmp_path: Path) -> None:
     assert "https://github.com/example/repo/commit/abcdef1234567" in html
     assert "fictitious" in html
     assert "<code>vehicle_records</code>" in html
-    assert "Fully restored" in html  # enum values shown as words
     assert "feature/x" in html
     assert (tmp_path / "site" / "_headers").exists()
     theme = (tmp_path / "site" / "apex-thema.css").read_text(encoding="utf-8")
@@ -110,7 +109,7 @@ def test_dashboard_links_and_prev_next(session: Session, tmp_path: Path) -> None
     index = (site / "index.html").read_text(encoding="utf-8")
     pages = {p.parent.name for p in (site / "lots").glob("*/index.html")}
 
-    linked = re.findall(r'<a href="lots/([a-z0-9-]+)/">', index)
+    linked = re.findall(r'<a class="lot-link" href="lots/([a-z0-9-]+)/">', index)
     assert sorted(linked) == sorted(pages)  # every row links to an existing page, once each
 
     # Prev/next follow the dashboard's default order, i.e. the order of the links.
@@ -170,3 +169,52 @@ def test_comparables_dot_plot(session: Session, tmp_path: Path) -> None:
     assert html.count('<circle class="punt"') == 1  # the other EUR sale
     assert "Sale prices in EUR, this lot highlighted. Not plotted: 1 sale in USD" in html
     assert "<title>1972 Porsche 911 2.4 S: EUR 265,000</title>" in html
+
+
+def test_dashboard_dot_plot_and_table(session: Session, tmp_path: Path) -> None:
+    site = _built_site(session, tmp_path)
+    html = (site / "index.html").read_text(encoding="utf-8")
+    assert "Sale price per lot" not in html  # the old per-currency bar chart is gone
+    assert html.count('<li class="stiprij') == 11
+    assert html.count('<span class="stip-punt"') == 11  # none beyond +-30 % in the sample
+    assert "Grey band = estimate range" in html
+    assert "Not shown: 4 lots without a sale price." in html
+    # Highest first: the Beetle (+23 %) leads, the 964 backdate (+3 %) closes.
+    names = re.findall(r'<span class="stip-naam">([^<]+)</span>', html)
+    assert names[0] == "Volkswagen Beetle \u00b7 1967"
+    assert names[-1] == "Porsche 911 \u00b7 1990"
+    assert (
+        "1973 Porsche 911 Carrera RS 2.7 Touring: sold for EUR 621,000; estimate EUR 550,000"
+        in html
+    )
+
+    head = re.search(r"<thead>(.*?)</thead>", html, re.S)
+    assert head is not None
+    labels = re.findall(r'<button type="button" class="sorteer"[^>]*>([^<]+)<', head.group(1))
+    assert labels == ["Lot", "Price", "Estimate", "vs est.", "Result", "Sale"]
+    assert 'data-label="vs est." data-sort="12.909091"' in html  # the RS, sortable
+    assert "EUR 550,000\u2013650,000" in html
+    assert "No price: the lot was withdrawn" in html  # dash tooltip in vs est.
+    assert "Fully restored" not in html  # restoration now lives on the lot pages
+
+
+def test_chart_clamps_values_beyond_the_axis(session: Session, tmp_path: Path) -> None:
+    path = tmp_path / "x.csv"
+    path.write_text(
+        "auction_house,make,model,model_year,currency,estimate_low,estimate_high,"
+        "result_status,result_price\n"
+        "H (fictitious),Alpha,One,1970,EUR,100,120,sold,150\n"
+        "H (fictitious),Beta,Two,1971,EUR,100,120,sold,60\n"
+        "H (fictitious),Gamma,Three,1972,EUR,,120,sold,100\n",
+        encoding="utf-8",
+    )
+    import_csv(session, path, "Edge cases (fictitious)")
+    index, _ = build_site(session, tmp_path / "site", BuildInfo(), tmp_path / "none")
+    html = index.read_text(encoding="utf-8")
+    assert 'stip-pijl--rechts" style="left:100.00%">\u25b8</span>' in html
+    assert '<span class="stip-waarde">+50\u00a0%</span>' in html  # real value in the label
+    assert 'stip-pijl--links" style="left:0.00%">\u25c2</span>' in html
+    assert '<span class="stip-waarde">\u221240\u00a0%</span>' in html
+    assert "stiprij--above" in html and "stiprij--below" in html
+    assert "Not shown: 1 without a low estimate." in html  # the high-only estimate
+    assert "No low estimate stated, so the price cannot be compared" in html

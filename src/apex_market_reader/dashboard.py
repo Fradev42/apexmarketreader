@@ -9,8 +9,8 @@ import datetime as dt
 import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
-from decimal import Decimal
+from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from apex_market_reader.enums import MileageUnit, ResultStatus, TriState
@@ -265,57 +265,59 @@ def result_breakdown(rows: Sequence[LotRow]) -> list[tuple[ResultStatus, int]]:
     return [(status, counts.get(status, 0)) for status in RESULT_ORDER]
 
 
-# --------------------------------------------------------------------------- price chart
+# --------------------------------------------------------------------------- price vs estimate
+
+BELOW, WITHIN, ABOVE = "below", "within", "above"
 
 
 @dataclass(frozen=True)
-class PriceBar:
-    row: LotRow
-    amount_minor: int
-    estimate_low_minor: int | None  # same currency as amount, else None
-    estimate_high_minor: int | None
+class VsEstimate:
+    """A sale price relative to the low estimate, in percent.
 
-
-@dataclass
-class PriceGroup:
-    currency: str
-    converted: bool  # True if the group is EUR and includes stored conversions
-    bars: list[PriceBar] = field(default_factory=list)
-
-    @property
-    def scale_max(self) -> int:
-        return max(max(b.amount_minor, b.estimate_high_minor or 0) for b in self.bars)
-
-
-def price_groups(rows: Sequence[LotRow]) -> list[PriceGroup]:
-    """Sold lots, grouped by the currency they can honestly be compared in.
-
-    A lot goes into EUR if it sold in EUR or has a stored conversion; otherwise it stays
-    in its own currency. Estimates are only shown in their original currency. Groups are
-    sorted by size, bars by amount (highest first).
+    ``vs_low_pct = (price / estimate_low - 1) * 100``; the estimate band runs from 0 to
+    ``band_high_pct = (estimate_high / estimate_low - 1) * 100``. Price and estimate are
+    always in the lot's own currency, so this compares lots across currencies without FX.
+    ``reason`` says why ``vs_low_pct`` is ``None`` (``"no_price"`` / ``"no_low_estimate"``).
     """
-    groups: dict[str, PriceGroup] = {}
-    for r in rows:
-        if not r.is_sold or r.price_minor is None or r.currency is None:
-            continue
-        if r.price_eur_minor is not None:
-            cur, amount = "EUR", r.price_eur_minor
-            same = r.currency == "EUR"
-        else:
-            cur, amount, same = r.currency, r.price_minor, True
-        group = groups.setdefault(cur, PriceGroup(cur, converted=False))
-        group.converted = group.converted or r.price_is_converted
-        group.bars.append(
-            PriceBar(
-                row=r,
-                amount_minor=amount,
-                estimate_low_minor=r.estimate_low_minor if same else None,
-                estimate_high_minor=r.estimate_high_minor if same else None,
-            )
-        )
-    for group in groups.values():
-        group.bars.sort(key=lambda b: b.amount_minor, reverse=True)
-    return sorted(groups.values(), key=lambda g: (-len(g.bars), g.currency))
+
+    vs_low_pct: float | None
+    band_high_pct: float | None
+    category: str | None  # BELOW | WITHIN | ABOVE; None if it cannot be told
+    reason: str | None = None
+
+
+def vs_estimate(price: int | None, low: int | None, high: int | None) -> VsEstimate:
+    """Pure helper. ``price`` must be a sale price (``None`` for unsold lots).
+
+    Bounds count as within. With a low estimate but no high one, the percentage is still
+    known; the category only if the price is below the low estimate.
+    """
+    if price is None:
+        return VsEstimate(None, None, None, "no_price")
+    if not low:  # missing (or zero, which cannot be divided by)
+        return VsEstimate(None, None, None, "no_low_estimate")
+    pct = (price / low - 1) * 100
+    band = (high / low - 1) * 100 if high is not None else None
+    if price < low:
+        category: str | None = BELOW
+    elif high is None:
+        category = None
+    else:
+        category = WITHIN if price <= high else ABOVE
+    return VsEstimate(pct, band, category)
+
+
+def lot_vs_estimate(row: LotRow) -> VsEstimate:
+    """:func:`vs_estimate` for a lot; only sold lots have a sale price."""
+    price = row.price_minor if row.is_sold else None
+    return vs_estimate(price, row.estimate_low_minor, row.estimate_high_minor)
+
+
+def format_signed_pct(pct: float) -> str:
+    """``+10\u00a0%`` / ``\u221215\u00a0%`` / ``0\u00a0%``: whole percent, half away from zero."""
+    whole = int(Decimal(str(abs(pct))).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+    sign = "+" if pct > 0 and whole else "\u2212" if pct < 0 and whole else ""
+    return f"{sign}{whole}\u00a0%"
 
 
 # --------------------------------------------------------------------------- data quality

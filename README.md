@@ -96,9 +96,21 @@ the tests, ruff and the sample import, then renders a static status report with
 
 The page is a static dashboard, generated at build time (no backend): key figures
 (lots, sell-through, highest and lowest sale, how often matching numbers are known), a
-price chart and a results chart, the lots table with sorting, search and filters (plain JS
-inlined in the page), a data-quality section, and a collapsed technical section (tests,
-lint, schema). It only contains the fictitious sample data and says so at the top.
+"sale price vs estimate" dot plot and a results chart, the lots table with sorting, search
+and filters (plain JS inlined in the page), a data-quality section, and a collapsed
+technical section (tests, lint, schema). It only contains the fictitious sample data and
+says so at the top.
+
+The dot plot puts every sale on one shared axis from −30 % to +30 %, as the sale price
+relative to its own low estimate: `vs_low_pct = (price / estimate_low − 1) × 100`,
+with the estimate range drawn as a grey band from 0 to `(estimate_high / estimate_low − 1)
+× 100`. Price and estimate are always in the lot's own currency, so lots in different
+currencies compare without any FX. Values beyond the axis sit at its edge with an arrow and
+their real value. The same figure is the table's *vs est.* column; both come from
+`vs_estimate()` in `dashboard.py`. Lots without a sale price or a low estimate are not
+plotted and show a dash. The table has six columns (lot, price, estimate, vs est., result,
+sale); mileage, matching numbers and restoration are on the lot pages. Clicking anywhere on
+a row opens the lot's page.
 
 Every normalised lot also gets its own page at `lots/<slug>/` (rows that failed validation
 have none), linked from the make in the lots table. It shows the key facts, the price against
@@ -114,8 +126,8 @@ used. Page data is prepared in `src/apex_market_reader/lot_detail.py`.
 
 No exchange rates are stored yet, so prices are never converted: the highest and lowest
 sale are compared in EUR only (lots sold in EUR, or with a stored
-`result_price_eur_minor`), and the price chart groups lots by currency, each on its own
-scale. Figures are derived in `src/apex_market_reader/dashboard.py`. Pages URLs are public; put the project behind Cloudflare Access if that matters.
+`result_price_eur_minor`), and the dot plot compares each sale only with its own estimate.
+Figures are derived in `src/apex_market_reader/dashboard.py`. Pages URLs are public; put the project behind Cloudflare Access if that matters.
 
 One-off setup in GitHub (Settings → Secrets and variables → Actions → New repository secret):
 

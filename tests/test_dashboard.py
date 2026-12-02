@@ -8,16 +8,22 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from apex_market_reader.dashboard import (
+    ABOVE,
+    BELOW,
+    WITHIN,
     LotRow,
+    VsEstimate,
     completeness,
     format_date,
     format_money,
+    format_signed_pct,
     lot_row,
+    lot_vs_estimate,
     price_extremes,
-    price_groups,
     result_breakdown,
     row_issues,
     sell_through,
+    vs_estimate,
 )
 from apex_market_reader.enums import (
     MileageQualifier,
@@ -133,6 +139,71 @@ def test_price_extremes_use_eur_values_only() -> None:
     assert (only_gbp.highest, only_gbp.compared, only_gbp.sold_with_price) == (None, 0, 1)
 
 
+def test_vs_estimate_categories() -> None:
+    within = vs_estimate(621_000_00, 550_000_00, 650_000_00)
+    assert within.vs_low_pct == pytest.approx(12.909, abs=1e-3)
+    assert within.band_high_pct == pytest.approx(18.182, abs=1e-3)
+    assert within.category == WITHIN
+
+    below = vs_estimate(80_00, 100_00, 120_00)
+    assert (below.vs_low_pct, below.category) == (pytest.approx(-20.0), BELOW)
+    above = vs_estimate(150_00, 100_00, 120_00)
+    assert (above.vs_low_pct, above.category) == (pytest.approx(50.0), ABOVE)
+
+
+def test_vs_estimate_exact_bounds_are_within() -> None:
+    assert vs_estimate(100_00, 100_00, 120_00) == VsEstimate(0.0, pytest.approx(20.0), WITHIN)
+    at_high = vs_estimate(120_00, 100_00, 120_00)
+    assert (at_high.vs_low_pct, at_high.category) == (pytest.approx(20.0), WITHIN)
+    # A single-point estimate: low == high.
+    assert vs_estimate(100_00, 100_00, 100_00).category == WITHIN
+
+
+def test_vs_estimate_missing_values() -> None:
+    assert vs_estimate(None, 100_00, 120_00) == VsEstimate(None, None, None, "no_price")
+    assert vs_estimate(90_00, None, None) == VsEstimate(None, None, None, "no_low_estimate")
+    # Only a high estimate: no low to compare with, so no metric.
+    assert vs_estimate(90_00, None, 120_00) == VsEstimate(None, None, None, "no_low_estimate")
+    assert vs_estimate(90_00, 0, 120_00).reason == "no_low_estimate"  # cannot divide by 0
+    # Only a low estimate: the percentage is known; the category only when below.
+    low_only = vs_estimate(110_00, 100_00, None)
+    assert (low_only.vs_low_pct, low_only.band_high_pct, low_only.category) == (
+        pytest.approx(10.0),
+        None,
+        None,
+    )
+    assert vs_estimate(90_00, 100_00, None).category == BELOW
+
+
+def test_lot_vs_estimate_uses_sale_prices_only() -> None:
+    sold = lot_row(_lot(estimate_low_minor=9_000_00, estimate_high_minor=12_000_00))
+    assert lot_vs_estimate(sold).category == WITHIN
+    for status in (ResultStatus.NOT_SOLD, ResultStatus.WITHDRAWN, ResultStatus.UNKNOWN):
+        row = lot_row(_lot(result_status=status, estimate_low_minor=100_00))
+        assert lot_vs_estimate(row).reason == "no_price"
+
+
+def test_format_signed_pct() -> None:
+    nbsp = "\u00a0"
+    assert format_signed_pct(10.2) == f"+10{nbsp}%"
+    assert format_signed_pct(12.5) == f"+13{nbsp}%"  # half away from zero
+    assert format_signed_pct(-12.5) == f"\u221213{nbsp}%"
+    assert format_signed_pct(0.2) == f"0{nbsp}%"
+    assert format_signed_pct(-0.2) == f"0{nbsp}%"
+
+
+def test_fixture_vs_estimate(fixture_rows: tuple[list[LotRow], list[VehicleRecord]]) -> None:
+    rows, _ = fixture_rows
+    values = {r.title: lot_vs_estimate(r) for r in rows}
+    plotted = {t: v for t, v in values.items() if v.vs_low_pct is not None}
+    assert len(plotted) == 11  # every sale has a price and a low estimate
+    assert {v.category for v in plotted.values()} == {WITHIN}  # all sold within estimate
+    beetle = values["Volkswagen Beetle 1300"]
+    assert beetle.vs_low_pct == pytest.approx(23.333, abs=1e-3)
+    assert beetle.band_high_pct == pytest.approx(33.333, abs=1e-3)  # wider than the axis
+    assert values["Ferrari 308 GTB"].reason == "no_price"
+
+
 def test_mileage_km_is_for_sorting_only() -> None:
     row = lot_row(_lot(mileage_value=1000, mileage_unit=MileageUnit.MI))
     assert (row.mileage_value, row.mileage_unit) == (1000, MileageUnit.MI)  # shown as given
@@ -188,7 +259,7 @@ def test_fixture_kpis(fixture_rows: tuple[list[LotRow], list[VehicleRecord]]) ->
     assert comp.chassis_known == 11
 
 
-def test_fixture_breakdown_and_groups(
+def test_fixture_breakdown(
     fixture_rows: tuple[list[LotRow], list[VehicleRecord]],
 ) -> None:
     rows, _ = fixture_rows
@@ -199,19 +270,6 @@ def test_fixture_breakdown_and_groups(
         (ResultStatus.WITHDRAWN, 1),
         (ResultStatus.UNKNOWN, 1),
     ]
-    groups = price_groups(rows)
-    assert [(g.currency, len(g.bars)) for g in groups] == [
-        ("EUR", 4),
-        ("GBP", 3),
-        ("CHF", 2),
-        ("USD", 2),
-    ]
-    eur = groups[0]
-    assert [b.amount_minor for b in eur.bars] == [621_000_00, 132_250_00, 84_700_00, 18_500_00]
-    assert (eur.bars[0].estimate_low_minor, eur.bars[0].estimate_high_minor) == (
-        550_000_00,
-        650_000_00,
-    )
 
 
 def test_fixture_flattening(fixture_rows: tuple[list[LotRow], list[VehicleRecord]]) -> None:

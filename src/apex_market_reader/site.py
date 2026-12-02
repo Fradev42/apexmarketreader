@@ -28,16 +28,19 @@ from sqlalchemy.orm import Session, selectinload
 
 from apex_market_reader import __version__
 from apex_market_reader.dashboard import (
+    ABOVE,
+    BELOW,
+    WITHIN,
     Completeness,
     LotRow,
-    PriceGroup,
     completeness,
     format_date,
     format_money,
     format_number,
+    format_signed_pct,
     lot_row,
+    lot_vs_estimate,
     price_extremes,
-    price_groups,
     result_breakdown,
     result_label,
     row_issues,
@@ -226,52 +229,89 @@ withdrawn lots excluded">{_percent(st.rate)}</p>
 # --------------------------------------------------------------------------- charts
 
 
-def _price_chart(groups: Sequence[PriceGroup]) -> str:
-    parts = []
-    for g in groups:
-        scale = g.scale_max or 1
-        items = []
-        for bar in g.bars:
-            track = (
-                f'<span class="balk-vulling" style="width:{bar.amount_minor / scale:.2%}"></span>'
+VS_AXIS = 30  # the dot plot's shared axis runs from -30 % to +30 %
+_CATEGORY_WORDS = {
+    BELOW: "below the estimate",
+    WITHIN: "within the estimate",
+    ABOVE: "above the estimate",
+}
+
+
+def _axis_x(pct: float) -> float:
+    """Position on the shared axis in percent of the plot width (clamped)."""
+    return (max(-VS_AXIS, min(VS_AXIS, pct)) + VS_AXIS) / (2 * VS_AXIS) * 100
+
+
+def _category_words(category: str | None) -> str:
+    return _CATEGORY_WORDS.get(category or "", "no high estimate, so the category is unknown")
+
+
+def _short_name(r: LotRow) -> str:
+    return " ".join(p for p in (r.make, r.model, f"\u00b7 {r.year}" if r.year else "") if p)
+
+
+def _vs_chart(rows: Sequence[LotRow]) -> str:
+    """Dot plot: every sale on one shared axis, relative to its own low estimate."""
+    plotted = [(r, lot_vs_estimate(r)) for r in rows]
+    skipped = [vs.reason for _, vs in plotted if vs.vs_low_pct is None]
+    plotted = sorted(
+        ((r, vs) for r, vs in plotted if vs.vs_low_pct is not None),
+        key=lambda item: (-(item[1].vs_low_pct or 0), item[0].title),
+    )
+    items = []
+    for r, vs in plotted:
+        pct = vs.vs_low_pct or 0
+        x = _axis_x(pct)
+        if pct > VS_AXIS or pct < -VS_AXIS:
+            arrow, side = ("\u25b8", "rechts") if pct > 0 else ("\u25c2", "links")
+            mark = f'<span class="stip-pijl stip-pijl--{side}" style="left:{x:.2f}%">{arrow}</span>'
+        else:
+            mark = f'<span class="stip-punt" style="left:{x:.2f}%"></span>'
+        band = ""
+        if vs.band_high_pct is not None:
+            band = (
+                f'<span class="stip-band" style="left:{_axis_x(0):.2f}%;'
+                f'width:{_axis_x(vs.band_high_pct) - _axis_x(0):.2f}%"></span>'
             )
-            value = escape(format_money(bar.amount_minor, g.currency))
-            if bar.estimate_low_minor is not None and bar.estimate_high_minor is not None:
-                left = bar.estimate_low_minor / scale
-                span = max((bar.estimate_high_minor - bar.estimate_low_minor) / scale, 0.006)
-                estimate = (
-                    f"estimate {format_money(bar.estimate_low_minor, g.currency)} \u2013 "
-                    f"{format_money(bar.estimate_high_minor, g.currency)}"
-                )
-                track += (
-                    f'<span class="balk-schatting" style="left:{left:.2%};width:{span:.2%}" '
-                    f'title="{escape(estimate)}"></span>'
-                )
-                value += f'<span class="zacht blok">{escape(estimate)}</span>'
-            name = f"{escape(bar.row.make)} {escape(bar.row.model)}"
-            if bar.row.variant:
-                name += f' <span class="zacht">{escape(bar.row.variant)}</span>'
-            items.append(
-                f'<li class="balk"><span class="balk-naam">{name}</span>'
-                f'<span class="balk-waarde">{value}</span>'
-                f'<span class="balk-spoor" aria-hidden="true">{track}</span></li>'
-            )
-        note = " (incl. stored conversions)" if g.converted else ""
-        noun = "lot" if len(g.bars) == 1 else "lots"
-        parts.append(
-            f'<h4 class="groep">{escape(g.currency)}{note} · {len(g.bars)} {noun}</h4>'
-            f'<ul class="balken">{"".join(items)}</ul>'
+        estimate = _estimate_text(r)
+        price = format_money(r.price_minor, r.currency)
+        tip = f"{_year_title(r)}: sold for {price}; estimate {estimate or 'not stated'}"
+        words = _category_words(vs.category)
+        items.append(
+            f'<li class="stiprij stiprij--{vs.category or "onbekend"}" title="{escape(tip)}">'
+            f'<span class="stip-naam">{escape(_short_name(r))}</span>'
+            f'<span class="stip-vlak" aria-hidden="true">{band}{mark}</span>'
+            f'<span class="stip-waarde">{format_signed_pct(pct)}</span>'
+            f'<span class="visueel-verborgen">: {escape(words)}. Sold for {escape(price)}, '
+            f"estimate {escape(estimate or 'not stated')}.</span></li>"
         )
-    body = "".join(parts) or "<p>No sold lots with a price.</p>"
+    no_price = skipped.count("no_price")
+    no_low = skipped.count("no_low_estimate")
+    notes = []
+    if no_price:
+        notes.append(f"{no_price} {'lot' if no_price == 1 else 'lots'} without a sale price")
+    if no_low:
+        notes.append(f"{no_low} without a low estimate")
+    note = f'<p class="zacht stip-noot">Not shown: {" and ".join(notes)}.</p>' if notes else ""
+    ticks = "".join(
+        f'<span class="stip-tick" style="left:{_axis_x(v):.2f}%">{format_signed_pct(v)}</span>'
+        for v in (-VS_AXIS, -VS_AXIS / 2, 0, VS_AXIS / 2, VS_AXIS)
+    )
+    body = (
+        f'<div class="stip-as" aria-hidden="true"><span></span><span class="stip-schaal">'
+        f'{ticks}<span class="stip-nul" style="left:{_axis_x(0):.2f}%">low estimate</span>'
+        "</span><span></span></div>"
+        f'<ul class="stiprijen" aria-label="Sold lots, highest relative to the low estimate '
+        f'first">{"".join(items)}</ul>'
+        if items
+        else '<p class="leeg-blok">No sold lot has both a sale price and a low estimate.</p>'
+    )
     return f"""
-<figure class="kaart grafiek">
-<figcaption><h3>Sale price per lot</h3>
-<p class="zacht">Sold lots only (incl. sold after sale), highest first. Grouped by currency,
-each with its own scale: no exchange rates are stored, so currencies are not converted.
-<span class="legenda"><span class="legenda-balk" aria-hidden="true"></span> sale price
-<span class="legenda-lijn" aria-hidden="true"></span> pre-sale estimate, low to high</span>
-</p></figcaption>
-{body}
+<figure class="kaart grafiek grafiek--stippen">
+<figcaption><h3>Sale price vs estimate</h3>
+<p class="zacht">Sale price relative to the low estimate. Grey band = estimate range. Absolute
+amounts are in the table below.</p></figcaption>
+{body}{note}
 </figure>"""
 
 
@@ -327,13 +367,42 @@ def _price_cell(r: LotRow) -> tuple[str, str]:
     return html, f"{r.currency}|{r.price_minor:020d}"
 
 
+def _estimate_text(r: LotRow) -> str:
+    """``EUR 550,000\u2013650,000``: the currency once, then low\u2013high."""
+    lo, hi = r.estimate_low_minor, r.estimate_high_minor
+    if lo is not None and hi is not None:
+        high = format_money(hi, r.currency).removeprefix(f"{r.currency} ")
+        return f"{format_money(lo, r.currency)}\u2013{high}"
+    if lo is not None:
+        return f"from {format_money(lo, r.currency)}"
+    if hi is not None:
+        return f"up to {format_money(hi, r.currency)}"
+    return ""
+
+
 def _estimate_cell(r: LotRow) -> tuple[str, str]:
     lo, hi = r.estimate_low_minor, r.estimate_high_minor
     if lo is None and hi is None:
         return _missing("No estimate stated"), ""
-    text = " \u2013 ".join(format_money(v, r.currency) for v in (lo, hi) if v is not None)
     first = lo if lo is not None else hi
-    return escape(text), f"{r.currency}|{first:020d}"
+    return escape(_estimate_text(r)), f"{r.currency}|{first:020d}"
+
+
+def _vs_cell(r: LotRow) -> tuple[str, str]:
+    vs = lot_vs_estimate(r)
+    if vs.vs_low_pct is None:
+        if vs.reason == "no_price":
+            why = _NO_PRICE_WHY.get(r.result, "No sale price stated in the source")
+        else:
+            why = "No low estimate stated, so the price cannot be compared"
+        return _missing(why), ""
+    words = _category_words(vs.category)
+    html = (
+        f'<span class="vs vs--{vs.category or "onbekend"}" title="{escape(words.capitalize())}">'
+        f"{format_signed_pct(vs.vs_low_pct)}</span>"
+        f'<span class="visueel-verborgen"> ({escape(words)})</span>'
+    )
+    return html, f"{vs.vs_low_pct:.6f}"
 
 
 def _mileage_cell(r: LotRow) -> tuple[str, str]:
@@ -350,45 +419,51 @@ def _mileage_cell(r: LotRow) -> tuple[str, str]:
     return html, str(r.mileage_km)
 
 
-# (label, sort type, CSS class). Every cell carries its sort key in data-sort.
-LOT_COLUMNS: tuple[tuple[str, str, str], ...] = (
-    ("Make", "text", "vast"),
-    ("Model", "text", ""),
-    ("Variant", "text", ""),
-    ("Year", "num", ""),
-    ("Auction house", "text", ""),
-    ("Location", "text", "nowrap"),
-    ("Date", "text", "nowrap"),
-    ("Result", "text", ""),
-    ("Price", "text", "bedrag"),
-    ("Estimate", "text", "bedrag"),
-    ("Mileage", "num", "nowrap"),
-    ("Matching numbers", "text", ""),
-    ("Restoration", "text", ""),
+# (label, sort type, CSS class, column width in %). Each cell carries its sort key in
+# data-sort. Mileage, matching numbers and restoration are on the lot pages.
+LOT_COLUMNS: tuple[tuple[str, str, str, int], ...] = (
+    ("Lot", "text", "lot", 23),
+    ("Price", "text", "bedrag", 15),
+    ("Estimate", "text", "bedrag", 18),
+    ("vs est.", "num", "bedrag", 9),
+    ("Result", "text", "", 12),
+    ("Sale", "text", "", 23),
 )
 
 
-def lot_cells(r: LotRow) -> list[tuple[str, str]]:
-    """The table cells for one lot as (html, sort key): one field per cell."""
-    price, price_key = _price_cell(r)
-    estimate, estimate_key = _estimate_cell(r)
-    mileage, mileage_key = _mileage_cell(r)
-    matching = _tristate(r.matching_numbers)
-    restoration = _words(r.restoration)
+def _lot_cell(r: LotRow, slug: str) -> tuple[str, str]:
+    """Make + model (model emphasised) as the link; variant \u00b7 year below, muted."""
+    second = " \u00b7 ".join(p for p in (r.variant, str(r.year) if r.year else None) if p)
+    html = (
+        f'<a class="lot-link" href="{lot_href(slug)}"><span class="afkap">{escape(r.make)} '
+        f'<span class="lot-model">{escape(r.model)}</span></span></a>'
+        f'<span class="afkap zacht">{_t(second, "No variant or year stated")}</span>'
+    )
+    return html, f"{r.make} {r.model} {r.year or 0:04d}"
+
+
+def _sale_cell(r: LotRow) -> tuple[str, str]:
+    """Auction house, then location \u00b7 date; both muted, cut short with the full text in
+    a tooltip."""
+    second = " \u00b7 ".join(p for p in (r.location, format_date(r.sale_date)) if p)
+    house = r.auction_house or ""
+    html = (
+        f'<span class="afkap zacht" title="{escape(house)}">{_t(house)}</span>'
+        f'<span class="afkap zacht" title="{escape(second)}">'
+        f"{_t(second, 'No location or date stated')}</span>"
+    )
+    return html, r.sale_date.isoformat() if r.sale_date else ""
+
+
+def lot_cells(r: LotRow, slug: str) -> list[tuple[str, str]]:
+    """The table cells for one lot as (html, sort key)."""
     return [
-        (escape(r.make), r.make),
-        (escape(r.model), r.model),
-        (_t(r.variant, "No variant stated"), r.variant or ""),
-        (_t(r.year), str(r.year or "")),
-        (_t(r.auction_house), r.auction_house or ""),
-        (_t(r.location), r.location or ""),
-        (_t(format_date(r.sale_date)), r.sale_date.isoformat() if r.sale_date else ""),
+        _lot_cell(r, slug),
+        _price_cell(r),
+        _estimate_cell(r),
+        _vs_cell(r),
         (_label(result_label(r.result), _RESULT_KIND[r.result]), result_label(r.result)),
-        (price, price_key),
-        (estimate, estimate_key),
-        (mileage, mileage_key),
-        (_t(matching, "Matching numbers not stated"), matching),
-        (_t(restoration, "Restoration status not stated"), restoration),
+        _sale_cell(r),
     ]
 
 
@@ -402,17 +477,15 @@ def _select(id_: str, label: str, options: Sequence[tuple[str, str]]) -> str:
 
 def _lot_tr(r: LotRow, slug: str) -> str:
     cells = []
-    for (html, key), (_, _, css) in zip(lot_cells(r), LOT_COLUMNS, strict=True):
-        if not cells:  # the make cell links to the lot's own page
-            rest = " ".join(p for p in (r.model, r.variant, f"({r.year})" if r.year else "") if p)
-            html = (
-                f'<a href="{lot_href(slug)}">{html}<span class="visueel-verborgen"> '
-                f"{escape(rest)}: details</span></a>"
-            )
+    for (html, key), (label, _, css, _) in zip(lot_cells(r, slug), LOT_COLUMNS, strict=True):
         tag = "th" if not cells else "td"
         scope = ' scope="row"' if tag == "th" else ""
+        title = f' title="{escape(_year_title(r))}"' if tag == "th" else ""
         cls = f' class="{css}"' if css else ""
-        cells.append(f'<{tag}{scope}{cls} data-sort="{escape(key)}">{html}</{tag}>')
+        cells.append(
+            f'<{tag}{scope}{cls}{title} data-label="{escape(label)}" data-sort="{escape(key)}">'
+            f"{html}</{tag}>"
+        )
     return (
         f'<tr data-result="{r.result.value}" data-make="{escape(r.make)}" '
         f'data-decade="{escape(r.decade or "")}">{"".join(cells)}</tr>'
@@ -420,9 +493,11 @@ def _lot_tr(r: LotRow, slug: str) -> str:
 
 
 SORT_HINTS = {
+    "Lot": "Sorts by make, model and year",
+    "Sale": "Sorts by sale date",
+    "vs est.": "Sale price relative to the low estimate; lots without one sort last",
     "Price": "Sorts by currency, then amount (currencies are not converted)",
     "Estimate": "Sorts by currency, then low estimate (currencies are not converted)",
-    "Mileage": "Sorts by distance; miles are converted to km for sorting only",
 }
 
 
@@ -434,8 +509,9 @@ def _lots_section(rows: Sequence[LotRow], slugs: dict[int, str]) -> str:
         f'{f' class="{css}"' if css else ""}><button type="button" class="sorteer"'
         f"{f' title="{escape(SORT_HINTS[label])}"' if label in SORT_HINTS else ''}>"
         f'{escape(label)}<span class="pijl" aria-hidden="true"></span></button></th>'
-        for label, kind, css in LOT_COLUMNS
+        for label, kind, css, _ in LOT_COLUMNS
     )
+    cols = "".join(f'<col style="width:{width}%">' for *_, width in LOT_COLUMNS)
     results = [(s.value, result_label(s)) for s, n in result_breakdown(rows) if n]
     makes = sorted({r.make for r in rows})
     decades = sorted({r.decade for r in rows if r.decade})
@@ -447,8 +523,10 @@ def _lots_section(rows: Sequence[LotRow], slugs: dict[int, str]) -> str:
     )
     return f"""
 <p>Prices are shown in the currency of the sale ({currencies}). {fx_note}
-A muted dash (<span aria-hidden="true">—</span>) means the value is not available; hover
-over it to see why.</p>
+<em>vs est.</em> is the sale price relative to the low estimate. A muted dash
+(<span aria-hidden="true">—</span>) means the value is not available; hover over it to see
+why. Select a row to open that lot's page.</p>
+<div class="filterbalk">
 <div id="lot-filters" class="filters" hidden>
   <div class="veld veld--zoek"><label for="f-zoek">Search</label>
     <input id="f-zoek" type="search" autocomplete="off"
@@ -459,13 +537,13 @@ over it to see why.</p>
   <div class="veld veld--knop"><button type="button" id="f-reset"
     class="knop knop--tweede">Clear filters</button></div>
 </div>
-<p class="tabel-info"><span id="lot-telling" aria-live="polite">{len(rows)} lots</span>
-<span class="zacht">{len(LOT_COLUMNS)} columns; the table scrolls sideways, the make stays
-in view. Select a make to open that lot's page.</span></p>
-<div class="tabel-wrap" role="region" aria-labelledby="lots-titel" tabindex="0">
+<p class="tabel-info" id="lot-telling" aria-live="polite">{len(rows)} lots</p>
+</div>
+<div class="tabel-wrap tabel-wrap--lots">
 <table id="lots" class="tabel tabel--lots">
 <caption class="visueel-verborgen">All lots. Use the buttons in the column headers to
-sort.</caption>
+sort; each lot links to its own page.</caption>
+<colgroup>{cols}</colgroup>
 <thead><tr>{heads}</tr></thead>
 <tbody>{"".join(_lot_tr(r, slugs[r.id]) for r in rows)}</tbody></table></div>
 <p id="lot-leeg" hidden>No lots match these filters.</p>"""
@@ -1084,11 +1162,6 @@ SITE_CSS = """
   border-radius:2px;margin:.35rem 0 .2rem}
 .balk-vulling{position:absolute;inset:0 auto 0 0;background:var(--kleur-accent);border-radius:2px}
 .balk--ander .balk-vulling{background:var(--kleur-lijn-sterk)}
-.balk-schatting{position:absolute;top:50%;height:0;border-top:3px solid var(--kleur-accent-2);
-  transform:translateY(-50%)}
-.balk-schatting::before,.balk-schatting::after{content:"";position:absolute;top:-.6rem;
-  height:1rem;border-left:3px solid var(--kleur-accent-2)}
-.balk-schatting::before{left:-1.5px}.balk-schatting::after{right:-1.5px}
 /* Results chart: one shared column layout so every track has the same length. */
 .balken--kort .balk{grid-template-columns:8.5rem 1fr 5.5rem;align-items:center}
 .balken--kort .balk-spoor{grid-column:auto;margin:0}
@@ -1100,27 +1173,102 @@ SITE_CSS = """
   .balken--kort .balk-waarde{text-align:right}
 }
 .legenda{display:block;margin-top:.4rem}
-.legenda-balk,.legenda-lijn{display:inline-block;vertical-align:middle;width:1.6rem}
-.legenda-balk{height:.8rem;background:var(--kleur-accent)}
-.legenda-lijn{border-top:3px solid var(--kleur-accent-2);margin-left:.75rem}
-.filters{display:flex;flex-wrap:wrap;gap:1rem;align-items:flex-end;margin:1.5rem 0 .75rem}
+.filterbalk{display:flex;flex-wrap:wrap;gap:1rem;align-items:flex-end;margin:1.5rem 0 .75rem}
+.filters{display:flex;flex-wrap:wrap;gap:1rem;align-items:flex-end;flex:1 1 40rem}
 .filters[hidden]{display:none}
-.veld{flex:1 1 10rem;max-width:15rem}
-.veld--zoek{flex:2 1 15rem;max-width:24rem}
+.veld{flex:1 1 8rem;max-width:12rem}
+.veld--zoek{flex:2 1 12rem;max-width:20rem}
 .veld--knop{flex:0 0 auto}
+.tabel-info{margin:0 0 .6rem auto;font-weight:600;white-space:nowrap}
 .veld label{font-size:.95rem}
-.veld input,.veld select{min-height:2.9rem;padding:.5rem .75rem}
+.veld input,.veld select{height:2.9rem;min-height:0;padding:.5rem .75rem}
 .veld .knop{min-height:2.9rem;padding:.5rem 1.1rem;font-size:1rem}
 .tabel-wrap{position:relative;overflow-x:auto;background:var(--kleur-wit);
   border:1px solid var(--kleur-lijn);border-radius:var(--radius)}
 .tabel-wrap--smal{max-width:44rem}
 .tabel--fouten{min-width:44rem}
-.tabel{border-collapse:collapse;width:100%}
-.tabel--lots{min-width:84rem}
-.tabel--lots .vast{position:sticky;left:0;z-index:1;background:var(--kleur-wit);
+/* All lots: fixed layout, so long values are cut short instead of widening the table. */
+.tabel--lots{table-layout:fixed}
+.tabel.tabel--lots th,.tabel.tabel--lots td{padding:.4rem .6rem;line-height:1.4}
+.tabel--lots td>.zacht,.tabel--lots th>.zacht{font-size:.85rem;line-height:1.3}
+.tabel--lots .bedrag .blok{font-size:.85rem;line-height:1.3}
+.afkap,.tabel--lots .blok{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tabel--lots tbody th{font-weight:400}
+.lot-link{color:var(--kleur-tekst);text-decoration:none}
+.lot-link:hover .lot-model,.lot-link:focus-visible .lot-model{text-decoration:underline;
+  text-underline-offset:.2em}
+.lot-model{font-weight:700;color:var(--kleur-accent)}
+.tabel--lots tbody tr{cursor:pointer}
+.tabel--lots tbody tr:hover>*{background:var(--kleur-vlak)}
+.tabel--lots tbody tr:focus-within>*{background:var(--kleur-vlak)}
+.tabel--lots tbody tr:focus-within>:first-child{box-shadow:inset 4px 0 0 var(--kleur-focus)}
+.vs{font-weight:650;white-space:nowrap}
+.vs--below{color:var(--kleur-accent-2)}
+.vs--within,.vs--onbekend{color:var(--kleur-tekst-zacht)}
+.vs--above{color:var(--kleur-accent)}
+@media (min-width:56.25em){
+  .tabel-wrap--lots{overflow:visible}
+  .tabel--lots thead th{position:sticky;top:0;z-index:2;background:var(--kleur-wit);
+    box-shadow:inset 0 -1px 0 var(--kleur-lijn)}
+}
+/* Narrow screens: one card per lot, labels before the values; sort buttons wrap. */
+@media (max-width:56.24em){
+  .tabel--lots,.tabel--lots tbody,.tabel--lots tr,.tabel--lots th,.tabel--lots td{
+    display:block;width:auto}
+  .tabel--lots colgroup{display:none}
+  .tabel--lots thead tr{display:flex;flex-wrap:wrap;gap:.25rem 1rem;padding:.6rem .8rem;
+    border-bottom:1px solid var(--kleur-lijn)}
+  .tabel.tabel--lots thead th{border:0;padding:.2rem 0}
+  .tabel--lots tbody tr{padding:.6rem .8rem;border-bottom:1px solid var(--kleur-lijn)}
+  .tabel.tabel--lots tbody tr>*{border:0;padding:.15rem 0;text-align:left}
+  .tabel--lots td{display:grid;grid-template-columns:5.5rem minmax(0,1fr);column-gap:.75rem;
+    align-items:baseline}
+  .tabel--lots td::before{content:attr(data-label);grid-row:1/span 3;
+    color:var(--kleur-tekst-zacht);font-size:.9rem}
+  .tabel--lots td>*{grid-column:2;justify-self:start}
+  .tabel--lots .afkap,.tabel--lots .blok{white-space:normal}
+}
+/* Dot plot: price vs estimate on one shared axis. */
+.stip-as,.stiprij{display:grid;grid-template-columns:minmax(0,13rem) minmax(0,1fr) 4.5rem;
+  gap:0 .75rem;align-items:center}
+.stip-schaal{position:relative;height:3rem}
+.stip-tick,.stip-nul{position:absolute;transform:translateX(-50%);white-space:nowrap;
+  font-size:.85rem;color:var(--kleur-tekst-zacht);line-height:1.3}
+.stip-tick{top:0}
+.stip-tick:first-child{transform:none}
+.stip-tick:nth-child(5){transform:translateX(-100%)}
+.stip-nul{top:1.35rem;font-weight:600;color:var(--kleur-tekst)}
+.stiprijen{list-style:none;padding:0;margin:0;max-width:none}
+.stiprij{height:24px}
+.stip-naam{font-size:.9rem;line-height:24px;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap}
+.stip-vlak{position:relative;height:24px;
+  background:linear-gradient(to right,var(--kleur-lijn) 1px,transparent 1px) 0 0/25% 100%;
   box-shadow:inset -1px 0 0 var(--kleur-lijn)}
-.tabel-info{display:flex;flex-wrap:wrap;gap:.25rem 1.25rem;align-items:baseline;max-width:none}
-.tabel-info #lot-telling{font-weight:600}
+.stip-vlak::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:2px;
+  margin-left:-1px;background:var(--kleur-tekst-zacht)}
+.stip-band{position:absolute;top:6px;height:12px;background:var(--kleur-lijn)}
+.stip-punt{position:absolute;top:50%;z-index:1;width:12px;height:12px;margin:-6px 0 0 -6px;
+  border-radius:50%;background:var(--kleur-tekst-zacht);box-shadow:0 0 0 2px var(--kleur-wit)}
+.stip-pijl{position:absolute;top:0;z-index:1;line-height:24px;font-size:1rem;
+  color:var(--kleur-tekst-zacht)}
+.stip-pijl--rechts{transform:translateX(-100%)}
+.stiprij--below .stip-punt{background:var(--kleur-accent-2)}
+.stiprij--below .stip-pijl{color:var(--kleur-accent-2)}
+.stiprij--above .stip-punt{background:var(--kleur-accent)}
+.stiprij--above .stip-pijl{color:var(--kleur-accent)}
+.stip-waarde{font-size:.9rem;font-weight:650;text-align:right;white-space:nowrap}
+.stiprij--below .stip-waarde{color:var(--kleur-accent-2)}
+.stiprij--within .stip-waarde,.stiprij--onbekend .stip-waarde{color:var(--kleur-tekst-zacht)}
+.stiprij--above .stip-waarde{color:var(--kleur-accent)}
+.stip-noot{margin:.6rem 0 0}
+@media (max-width:40em){
+  .stip-as,.stiprij{grid-template-columns:minmax(0,1fr) 3.75rem}
+  .stip-as>span:first-child{display:none}
+  .stiprij{height:auto}
+  .stip-naam{grid-column:1/-1;line-height:1.3}
+}
+.tabel{border-collapse:collapse;width:100%}
 .tabel th,.tabel td{padding:.8rem .85rem;border-bottom:1px solid var(--kleur-lijn);
   text-align:left;vertical-align:top}
 .tabel thead th{font-size:.9rem;font-weight:600;color:var(--kleur-tekst-zacht);
@@ -1150,7 +1298,6 @@ th[aria-sort="ascending"],th[aria-sort="descending"]{color:var(--kleur-accent)}
 @media (max-width:40em){.kolommen{columns:1}}
 code{font-size:.9em;overflow-wrap:anywhere}
 /* Lot detail pages */
-.tabel--lots .vast a{color:inherit;text-underline-offset:.2em}
 .kruimels ol{list-style:none;display:flex;flex-wrap:wrap;gap:.25rem .5rem;padding:0;
   margin:0 0 1.25rem;max-width:none;font-size:1rem}
 .kruimels li+li::before{content:"/";margin-right:.5rem;color:var(--kleur-tekst-zacht)}
@@ -1268,6 +1415,18 @@ SITE_JS = """
     search.focus();
   });
 
+  /* The whole row opens the lot page; the real link in the Lot cell stays the keyboard
+     path. Clicks on links and text selections are left alone. */
+  tbody.addEventListener('click', function (e) {
+    if (e.target.closest('a')) return;
+    if (window.getSelection && String(window.getSelection()).length) return;
+    var tr = e.target.closest('tr');
+    var link = tr && tr.querySelector('a.lot-link');
+    if (!link) return;
+    if (e.metaKey || e.ctrlKey) window.open(link.href);
+    else window.location.href = link.href;
+  });
+
   var heads = Array.prototype.slice.call(table.tHead.rows[0].cells);
   heads.forEach(function (th, col) {
     th.querySelector('button').addEventListener('click', function () {
@@ -1345,7 +1504,7 @@ def render_site(
 {_kpis(rows, comp)}
 <section class="sectie sectie--vlak" aria-labelledby="grafieken-titel"><div class="wrap">
 <h2 id="grafieken-titel">Prices and results</h2>
-<div class="grafieken">{_price_chart(price_groups(rows))}{_results_chart(rows)}</div>
+<div class="grafieken">{_vs_chart(rows)}{_results_chart(rows)}</div>
 </div></section>
 <section class="sectie" aria-labelledby="lots-titel"><div class="wrap">
 <h2 id="lots-titel">All lots</h2>
