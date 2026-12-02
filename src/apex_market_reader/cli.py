@@ -1,4 +1,4 @@
-"""Command line: ``apex-mr import-csv`` and ``apex-mr renormalise``."""
+"""Command line: ``apex-mr import-csv``, ``renormalise`` and ``build-site``."""
 
 import argparse
 import sys
@@ -57,6 +57,17 @@ def _cmd_renormalise(args: argparse.Namespace) -> int:
     return 1 if args.strict and summary.failed else 0
 
 
+def _cmd_build_site(args: argparse.Namespace) -> int:
+    from apex_market_reader.site import BuildInfo, build_site
+
+    engine = make_engine(args.database_url)
+    info = BuildInfo.from_env(lint=args.lint, junit=args.junit)
+    with make_session_factory(engine)() as session:
+        index = build_site(session, args.out, info)
+    print(f"Wrote {index}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="apex-mr", description="APEX Market Reader")
     parser.add_argument(
@@ -80,6 +91,14 @@ def build_parser() -> argparse.ArgumentParser:
     ren.add_argument("--source", required=True)
     ren.add_argument("--strict", action="store_true", help="exit 1 if any row failed")
     ren.set_defaults(func=_cmd_renormalise)
+
+    site = sub.add_parser("build-site", help="render a static status report (preview deploys)")
+    site.add_argument("--out", type=Path, default=Path("site"), help="output directory")
+    site.add_argument("--junit", type=Path, default=None, help="pytest JUnit XML report")
+    site.add_argument(
+        "--lint", choices=["success", "failure"], default=None, help="outcome of ruff checks"
+    )
+    site.set_defaults(func=_cmd_build_site)
     return parser
 
 

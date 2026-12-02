@@ -82,6 +82,37 @@ uv run pytest -q
 uv run ruff check . && uv run ruff format --check .
 ```
 
+## Preview deploys (Cloudflare Pages)
+
+Every push runs `.github/workflows/preview.yml`. It starts Postgres, runs the migration,
+the tests, ruff and the sample import, then renders a static status report with
+`apex-mr build-site` and uploads it to Cloudflare Pages:
+
+- each branch: `https://<branch>.apex-market-reader.pages.dev` (Cloudflare lower-cases the
+  branch name and turns `/` into `-`)
+- each deploy also gets its own fixed URL, listed in the run summary on GitHub
+- `main`: `https://apex-market-reader.pages.dev`
+
+The report shows the build (branch, commit), test and lint results, the imported lots,
+the rows that failed validation and the schema. It only contains the fictitious sample
+data. Pages URLs are public; put the project behind Cloudflare Access if that matters.
+
+One-off setup in GitHub (Settings → Secrets and variables → Actions → New repository secret):
+
+| Secret | Value |
+|---|---|
+| `CLOUDFLARE_API_TOKEN` | A Cloudflare API token with the **Cloudflare Pages: Edit** account permission |
+| `CLOUDFLARE_ACCOUNT_ID` | Your Cloudflare account ID (in the dashboard sidebar under Account details) |
+
+The first deploy creates the Pages project `apex-market-reader`. Without the secrets, the
+workflow still builds the report and attaches it to the run as the `preview-site` artifact.
+
+Build the report locally:
+
+```bash
+uv run apex-mr build-site --out site
+```
+
 ## Data model
 
 ```text
@@ -146,6 +177,7 @@ src/apex_market_reader/
   importer.py        import_csv and renormalise
   cli.py             `apex-mr` command
   api.py             FastAPI app (/health)
+  site.py            static status report for preview deploys
 migrations/          Alembic
 tests/               pytest (unit + Postgres integration), fixtures/
 docs/csv-import.md   CSV format

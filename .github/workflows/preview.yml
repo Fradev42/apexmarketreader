@@ -1,0 +1,116 @@
+# On every push: run migrations, the sample import, tests and lint against a real Postgres,
+# render a static status report and upload it to Cloudflare Pages.
+#
+# Each branch gets its own preview URL:  https://<branch>.apex-market-reader.pages.dev
+# (Cloudflare lower-cases the branch name and replaces "/" and other symbols with "-").
+# The branch named in PRODUCTION_BRANCH is deployed to https://apex-market-reader.pages.dev
+#
+# Required GitHub repository secrets (Settings -> Secrets and variables -> Actions):
+#   CLOUDFLARE_API_TOKEN   API token with the "Cloudflare Pages: Edit" permission
+#   CLOUDFLARE_ACCOUNT_ID  your Cloudflare account id
+# Without them the report is still built and attached to the run, but not deployed.
+
+name: Preview (Cloudflare Pages)
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+concurrency:
+  group: preview-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PAGES_PROJECT: apex-market-reader
+  PRODUCTION_BRANCH: main
+  DATABASE_URL: postgresql+psycopg://apex:apex@localhost:5432/apex_market_reader
+  TEST_DATABASE_URL: postgresql+psycopg://apex:apex@localhost:5432/apex_market_reader_test
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: apex
+          POSTGRES_PASSWORD: apex
+          POSTGRES_DB: apex_market_reader
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U apex -d apex_market_reader"
+          --health-interval 2s --health-timeout 3s --health-retries 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Create test database
+        run: PGPASSWORD=apex psql -h localhost -U apex -d apex_market_reader -c "CREATE DATABASE apex_market_reader_test"
+
+      - name: Lint and format check
+        id: lint
+        continue-on-error: true
+        run: uv run ruff check . && uv run ruff format --check .
+
+      - name: Tests
+        id: tests
+        continue-on-error: true
+        run: uv run pytest -q --junitxml=reports/junit.xml
+
+      - name: Migrate and import sample data
+        run: |
+          uv run alembic upgrade head
+          uv run apex-mr import-csv tests/fixtures/sample_auction_results.csv --source "Sample (fictitious)"
+
+      - name: Build report
+        run: uv run apex-mr build-site --out site --junit reports/junit.xml --lint "${{ steps.lint.outcome }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-site
+          path: site/
+
+      - name: Deploy to Cloudflare Pages
+        id: deploy
+        shell: bash # implies -o pipefail, so a failed deploy is not hidden by `tee`
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BRANCH: ${{ github.ref_name }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::warning::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID not set; skipping deploy. The report is attached as the preview-site artifact."
+            exit 0
+          fi
+          # Create the Pages project on first use; fails harmlessly if it already exists.
+          npx --yes wrangler@4 pages project create "$PAGES_PROJECT" --production-branch "$PRODUCTION_BRANCH" \
+            || echo "Pages project $PAGES_PROJECT already exists (or see the deploy error below)."
+          npx --yes wrangler@4 pages deploy site \
+            --project-name "$PAGES_PROJECT" \
+            --branch "$BRANCH" \
+            --commit-hash "$GITHUB_SHA" \
+            --commit-message "$(printf '%s' "$COMMIT_MESSAGE" | head -n1 | cut -c1-200)" | tee deploy.log
+          {
+            echo "### Preview deployed"
+            echo ""
+            grep -Eo 'https://[a-zA-Z0-9.-]+\.pages\.dev' deploy.log | sort -u | sed 's/^/- /'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fail if tests or lint failed
+        if: steps.tests.outcome != 'success' || steps.lint.outcome != 'success'
+        run: |
+          echo "::error::tests: ${{ steps.tests.outcome }}, lint: ${{ steps.lint.outcome }} (the preview was still deployed so you can see the state)"
+          exit 1
