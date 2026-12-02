@@ -1,0 +1,92 @@
+"""Command line: ``apex-mr import-csv`` and ``apex-mr renormalise``."""
+
+import argparse
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+
+from apex_market_reader.db import make_engine, make_session_factory
+from apex_market_reader.enums import SourceType
+from apex_market_reader.importer import (
+    ImportFileError,
+    RowFailure,
+    import_csv,
+    renormalise,
+)
+
+
+def _print_failures(failures: list[RowFailure]) -> None:
+    for failure in failures:
+        where = f"row {failure.row}" if failure.row else "row ?"
+        print(f"  - {where}: {failure.reason}")
+
+
+def _cmd_import_csv(args: argparse.Namespace) -> int:
+    engine = make_engine(args.database_url)
+    with make_session_factory(engine)() as session:
+        try:
+            summary = import_csv(session, args.path, args.source, SourceType(args.source_type))
+        except ImportFileError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+    print(f"Import of {args.path.name} into source {args.source!r}")
+    print(f"  imported:              {summary.imported}")
+    print(f"  skipped as duplicate:  {summary.duplicates}")
+    print(f"  failed validation:     {summary.failed}")
+    _print_failures(summary.failures)
+    if summary.unknown_columns:
+        unknown = ", ".join(summary.unknown_columns)
+        print(f"  note: unknown columns kept in raw data only: {unknown}")
+    return 1 if args.strict and summary.failed else 0
+
+
+def _cmd_renormalise(args: argparse.Namespace) -> int:
+    engine = make_engine(args.database_url)
+    with make_session_factory(engine)() as session:
+        try:
+            summary = renormalise(session, args.source)
+        except LookupError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+    print(f"Re-normalised source {args.source!r}")
+    print(f"  raw records processed: {summary.processed}")
+    print(f"  normalised created:    {summary.created}")
+    print(f"  normalised updated:    {summary.updated}")
+    print(f"  failed validation:     {summary.failed}")
+    _print_failures(summary.failures)
+    return 1 if args.strict and summary.failed else 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="apex-mr", description="APEX Market Reader")
+    parser.add_argument(
+        "--database-url", default=None, help="override DATABASE_URL for this command"
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    imp = sub.add_parser("import-csv", help="import a CSV file (see docs/csv-import.md)")
+    imp.add_argument("path", type=Path)
+    imp.add_argument("--source", required=True, help="source name; created if new")
+    imp.add_argument(
+        "--source-type",
+        choices=[t.value for t in SourceType],
+        default=SourceType.MANUAL.value,
+        help="type for a newly created source (default: manual)",
+    )
+    imp.add_argument("--strict", action="store_true", help="exit 1 if any row failed")
+    imp.set_defaults(func=_cmd_import_csv)
+
+    ren = sub.add_parser("renormalise", help="rebuild normalised records from raw records")
+    ren.add_argument("--source", required=True)
+    ren.add_argument("--strict", action="store_true", help="exit 1 if any row failed")
+    ren.set_defaults(func=_cmd_renormalise)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    return int(args.func(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
