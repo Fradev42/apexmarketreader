@@ -296,8 +296,10 @@ def vs_estimate(price: int | None, low: int | None, high: int | None) -> VsEstim
         return VsEstimate(None, None, None, "no_price")
     if not low:  # missing (or zero, which cannot be divided by)
         return VsEstimate(None, None, None, "no_low_estimate")
-    pct = (price / low - 1) * 100
-    band = (high / low - 1) * 100 if high is not None else None
+    # Same as (price / low - 1) * 100, but exact for round numbers: 182,000 against a low
+    # estimate of 140,000 is 30.0, not 30.000000000000004 (which would leave the axis).
+    pct = (price - low) * 100 / low
+    band = (high - low) * 100 / low if high is not None else None
     if price < low:
         category: str | None = BELOW
     elif high is None:

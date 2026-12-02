@@ -92,7 +92,7 @@ def _built_site(session: Session, tmp_path: Path) -> Path:
 def test_one_page_per_lot_and_none_for_failed_rows(session: Session, tmp_path: Path) -> None:
     site = _built_site(session, tmp_path)
     pages = sorted(p.parent.name for p in (site / "lots").glob("*/index.html"))
-    assert len(pages) == 15  # 17 rows, 2 failed validation
+    assert len(pages) == 31  # 33 rows, 2 failed validation
     assert not any("triumph" in p or "lotus" in p for p in pages)  # the two failed rows
     for page in (site / "lots").glob("*/index.html"):
         html = page.read_text(encoding="utf-8")
@@ -131,9 +131,13 @@ def test_porsche_rs_page(session: Session, tmp_path: Path) -> None:
     assert "Within the estimate: 13% above the low and 4% below the high estimate" in html
     assert '<circle class="prijs-punt"' in html  # the price marker in the range bar
     assert '<rect class="schatting"' in html
-    # The only other 911 sold in USD: listed, but not plotted on the same scale.
+    # Other 911s: three EUR sales are plotted with this lot; the USD one is only listed.
     assert "Carrera 4 (964) backdate" in html
-    assert "No price chart: The other prices are in USD, not EUR" in html
+    assert "Sale prices in EUR, this lot highlighted. Not plotted: 1 sale in USD" in html
+    assert html.count('<circle class="punt punt--dit"') == 1
+    assert html.count('<circle class="punt"') == 3
+    assert "<title>1972 Porsche 911 2.4 S: EUR 236,900</title>" in html
+    assert "<title>This lot. 1973 Porsche 911 Carrera RS 2.7 Touring: EUR 621,000</title>" in html
     assert "Lot number</dt><dd>101" in html
     assert "6 of 6 key facts known" in html
 
@@ -144,8 +148,13 @@ def test_withdrawn_and_unknown_lot_pages(session: Session, tmp_path: Path) -> No
     html = ferrari.read_text(encoding="utf-8")
     assert "No sale price to compare: the lot was withdrawn." in html
     assert '<circle class="prijs-punt"' not in html
-    assert "No comparable lots in the data yet" in html  # the 812 is another model
+    # One other 308 GTB sold, but this one has no price: two prices are needed for a chart.
+    assert "No price chart: this lot has no sale price and only one other lot sold in CHF." in html
+    assert '<svg class="stippen"' not in html
     assert "Not applicable" in html
+
+    (toyota,) = (site / "lots").glob("1968-toyota-2000gt-*/index.html")
+    assert "No comparable lots in the data yet" in toyota.read_text(encoding="utf-8")
 
     (citroen,) = (site / "lots").glob("1971-citroen-ds-21-pallas-*/index.html")
     html = citroen.read_text(encoding="utf-8")
@@ -154,35 +163,23 @@ def test_withdrawn_and_unknown_lot_pages(session: Session, tmp_path: Path) -> No
     assert "<code>make</code></th><td>citroen</td>" in html  # raw value, before normalising
 
 
-def test_comparables_dot_plot(session: Session, tmp_path: Path) -> None:
-    extra = tmp_path / "extra.csv"
-    extra.write_text(
-        "auction_house,make,model,variant,model_year,currency,result_status,result_price\n"
-        "House (fictitious),Porsche,911,2.4 S,1972,EUR,sold,265000\n",
-        encoding="utf-8",
-    )
-    import_csv(session, extra, "Extra (fictitious)")
-    site = _built_site(session, tmp_path)
-    (page,) = (site / "lots").glob("1973-porsche-911-carrera-rs-2-7-touring-*/index.html")
-    html = page.read_text(encoding="utf-8")
-    assert html.count('<circle class="punt punt--dit"') == 1  # this lot, highlighted
-    assert html.count('<circle class="punt"') == 1  # the other EUR sale
-    assert "Sale prices in EUR, this lot highlighted. Not plotted: 1 sale in USD" in html
-    assert "<title>1972 Porsche 911 2.4 S: EUR 265,000</title>" in html
-
-
 def test_dashboard_dot_plot_and_table(session: Session, tmp_path: Path) -> None:
     site = _built_site(session, tmp_path)
     html = (site / "index.html").read_text(encoding="utf-8")
     assert "Sale price per lot" not in html  # the old per-currency bar chart is gone
-    assert html.count('<li class="stiprij') == 11
-    assert html.count('<span class="stip-punt"') == 11  # none beyond +-30 % in the sample
+    assert html.count('<li class="stiprij') == 25
+    # Three sales fall beyond the +-30 % axis and get an arrow instead of a dot.
+    assert html.count('<span class="stip-punt"') == 22
+    assert html.count('<span class="stip-pijl') == 3
+    assert 'class="stip-punt" style="left:100.00%"' in html  # exactly +30 %: still a dot
+    for category in ("below", "within", "above", "onbekend"):
+        assert f'<li class="stiprij stiprij--{category}"' in html
     assert "Grey band = estimate range" in html
-    assert "Not shown: 4 lots without a sale price." in html
-    # Highest first: the Beetle (+23 %) leads, the 964 backdate (+3 %) closes.
+    assert "Not shown: 5 lots without a sale price and 1 without a low estimate." in html
+    # Highest first: the Defender (+97 %) leads, the M1 (-33 %) closes.
     names = re.findall(r'<span class="stip-naam">([^<]+)</span>', html)
-    assert names[0] == "Volkswagen Beetle \u00b7 1967"
-    assert names[-1] == "Porsche 911 \u00b7 1990"
+    assert names[0] == "Land Rover Defender \u00b7 2015"
+    assert names[-1] == "BMW M1 \u00b7 1980"
     assert (
         "1973 Porsche 911 Carrera RS 2.7 Touring: sold for EUR 621,000; estimate EUR 550,000"
         in html

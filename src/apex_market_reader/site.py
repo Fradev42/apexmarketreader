@@ -949,8 +949,13 @@ def _dot_plot(comps: Comparables) -> str:
         'aria-labelledby="stip-titel stip-desc"><title id="stip-titel">Sale prices of this '
         f'make and model in {escape(currency or "")}</title><desc id="stip-desc">{escape(desc)}'
         f"</desc>{''.join(marks)}</svg>"
-        '<p class="legenda zacht" aria-hidden="true"><span class="legenda-punt legenda-punt--dit">'
-        '</span> this lot <span class="legenda-punt legenda-punt--ander"></span> other lots</p>'
+        '<p class="legenda zacht" aria-hidden="true">'
+        + (
+            '<span class="legenda-punt legenda-punt--dit"></span> this lot '
+            if any(r.id == comps.this.id for r in points)
+            else ""
+        )
+        + '<span class="legenda-punt legenda-punt--ander"></span> other lots</p>'
     )
 
 
@@ -975,29 +980,31 @@ def _comparables(row: LotRow, rows: Sequence[LotRow], slugs: dict[int, str]) -> 
 same make and model</caption><thead><tr><th scope="col">Lot</th><th scope="col">Year</th>
 <th scope="col">Result</th><th scope="col" class="bedrag">Price</th></tr></thead>
 <tbody>{trs}</tbody></table></div>"""
+    cur = escape(row.currency or "this currency")
+    this_priced = any(r.id == row.id for r in comps.plotted)
+    same = sum(1 for r in comps.plotted if r.id != row.id)
+    others = escape(", ".join(sorted({r.currency or "" for r in comps.other_currency})))
     if comps.can_plot:
-        cur = escape(row.currency or "")
         skipped = ""
         if comps.other_currency:
             n = len(comps.other_currency)
-            others = escape(", ".join(sorted({r.currency or "" for r in comps.other_currency})))
             skipped = (
                 f" Not plotted: {n} {'sale' if n == 1 else 'sales'} in {others}; no exchange "
                 "rates are stored."
             )
-        plot = (
-            f'<p class="zacht">Sale prices in {cur}, this lot highlighted.{skipped}</p>'
-            f"{_dot_plot(comps)}"
+        lead = (
+            f"Sale prices in {cur}, this lot highlighted."
+            if this_priced
+            else f"Sale prices in {cur} of the other lots; this lot has no sale price."
         )
+        plot = f'<p class="zacht">{lead}{skipped}</p>{_dot_plot(comps)}'
     else:
-        others = sorted({r.currency or "" for r in comps.other_currency})
-        if others:
-            why = (
-                f"The other prices are in {escape(', '.join(others))}, not "
-                f"{escape(row.currency or 'this currency')}, and no exchange rates are stored."
-            )
+        if not this_priced and same == 1:
+            why = f"this lot has no sale price and only one other lot sold in {cur}."
+        elif comps.other_currency:
+            why = f"The other prices are in {others}, not {cur}, and no exchange rates are stored."
         else:
-            why = f"There is no other sale price in {escape(row.currency or 'this currency')}."
+            why = f"There is no other sale price in {cur}."
         plot = f'<p class="leeg-blok">No price chart: {why}</p>'
     noun = "lot" if len(comps.lots) == 1 else "lots"
     return f"<p>{len(comps.lots)} other {noun} of the {escape(model)} in the data.</p>{table}{plot}"

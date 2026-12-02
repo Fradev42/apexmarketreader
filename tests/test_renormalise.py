@@ -31,9 +31,9 @@ def test_renormalise_rebuilds_same_records(session: Session) -> None:
 
     summary = renormalise(session, SOURCE)
 
-    assert summary.processed == 17
+    assert summary.processed == 33
     assert summary.created == 0
-    assert summary.updated == 15
+    assert summary.updated == 31
     assert summary.failed == 2
     session.expire_all()
     assert _snapshot(session) == before
@@ -48,7 +48,7 @@ def test_renormalise_recreates_deleted_records(session: Session) -> None:
 
     summary = renormalise(session, SOURCE)
 
-    assert summary.created == 15
+    assert summary.created == 31
     session.expire_all()
     assert _snapshot(session) == before
 
@@ -103,14 +103,14 @@ def test_failed_renormalise_keeps_previous_record(
 
     summary = renormalise(session, SOURCE)
 
-    assert summary.failed == 2 + 5  # the two bad rows + five EUR lots
+    assert summary.failed == 2 + 13  # the two bad rows + thirteen EUR lots
     assert any(f.row == 4 for f in summary.failures)
     session.expire_all()
     assert _snapshot(session) == before  # previous normalised versions kept
     eur_raw = session.scalars(
         select(RawRecord).where(RawRecord.normalisation_status == NormalisationStatus.FAILED)
     ).all()
-    assert len(eur_raw) == 7
+    assert len(eur_raw) == 15
 
 
 def test_renormalise_unknown_source(session: Session) -> None:

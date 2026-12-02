@@ -70,9 +70,9 @@ def test_assign_slugs_unique_and_stable() -> None:
 def test_fixture_slugs_are_unique_and_survive_a_fresh_import(session: Session) -> None:
     import_csv(session, SAMPLE_CSV, "Sample (fictitious)")
     first = load_site_data(session)
-    by_title = {r.title: first.slugs[r.id] for r in first.rows}
-    assert len(set(by_title.values())) == 15
-    assert by_title["Citroën DS 21 Pallas"].startswith("1971-citroen-ds-21-pallas-")
+    by_title = {(r.title, r.year): first.slugs[r.id] for r in first.rows}
+    assert len(set(by_title.values())) == 31
+    assert by_title[("Citroën DS 21 Pallas", 1971)].startswith("1971-citroen-ds-21-pallas-")
     assert all(SLUG_SAFE.match(s) for s in by_title.values())
 
     # Re-import into an empty database under another source name: new ids, same slugs.
@@ -80,7 +80,7 @@ def test_fixture_slugs_are_unique_and_survive_a_fresh_import(session: Session) -
         session.execute(text(f"DELETE FROM {table}"))
     import_csv(session, SAMPLE_CSV, "Another name (fictitious)")
     second = load_site_data(session)
-    assert {r.title: second.slugs[r.id] for r in second.rows} == by_title
+    assert {(r.title, r.year): second.slugs[r.id] for r in second.rows} == by_title
     assert {r.id for r in second.rows}.isdisjoint({r.id for r in first.rows})
 
 

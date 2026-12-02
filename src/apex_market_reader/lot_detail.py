@@ -237,8 +237,8 @@ class Comparables:
 
     @property
     def can_plot(self) -> bool:
-        """A dot plot needs at least one comparable price on the same scale."""
-        return any(r.id != self.this.id for r in self.plotted)
+        """A dot plot needs two prices on the same scale, at least one of another lot."""
+        return len(self.plotted) >= 2 and any(r.id != self.this.id for r in self.plotted)
 
 
 def comparables(row: LotRow, rows: Sequence[LotRow]) -> Comparables:

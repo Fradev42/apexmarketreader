@@ -18,7 +18,7 @@ from apex_market_reader.models import RawRecord, Source, VehicleRecord
 from tests.conftest import SAMPLE_CSV
 
 SOURCE = "Sample (fictitious)"
-VALID_ROWS = 15
+VALID_ROWS = 31
 INVALID_ROWS = 2
 
 
@@ -149,12 +149,12 @@ def test_cli_import(
     args = ["--database-url", test_database_url, "import-csv", str(SAMPLE_CSV), "--source", SOURCE]
     assert main(args) == 0
     out = capsys.readouterr().out
-    assert "imported:              15" in out
+    assert "imported:              31" in out
     assert "failed validation:     2" in out
     assert "row 19:" in out
 
     assert main(args) == 0
     out = capsys.readouterr().out
-    assert "skipped as duplicate:  17" in out
+    assert "skipped as duplicate:  33" in out
 
     assert main([*args, "--strict"]) == 0  # nothing new fails on a re-run
