@@ -7,11 +7,11 @@
 .blok{display:block}
 .nowrap{white-space:nowrap}
 .leeg{color:var(--kleur-tekst-zacht);cursor:help}
+/* Tile rows fill the content width: auto-fit collapses unused tracks, so two tiles are two
+   halves and four are four quarters (never two tiles in a three- or four-column grid). */
 .tegels{display:grid;gap:1rem;grid-template-columns:1fr}
-@media (min-width:36em){.tegels{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (min-width:64em){.tegels{grid-template-columns:repeat(4,minmax(0,1fr))}}
-.tegels--kwaliteit{margin-bottom:2rem;max-width:44rem}
-@media (min-width:36em){.tegels--kwaliteit{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (min-width:36em){.tegels{grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr))}}
+.tegels--kwaliteit{margin-bottom:2rem}
 .tegel{padding:1.25rem 1.4rem;min-width:0}
 .tegel h3{font-size:1.1rem;margin-bottom:.4rem}
 .tegel sup{font-size:max(.9rem,16px);margin-left:.2em}
@@ -98,7 +98,6 @@
 .tekstknop:focus-visible{outline:3px solid var(--kleur-focus);outline-offset:3px}
 .tabel-wrap{position:relative;overflow-x:auto;background:var(--kleur-wit);
   border:1px solid var(--kleur-lijn);border-radius:var(--radius)}
-.tabel-wrap--smal{max-width:44rem}
 .tabel--fouten{min-width:44rem}
 /* All lots: fixed layout, so long values are cut short instead of widening the table. */
 .tabel--lots{table-layout:fixed}

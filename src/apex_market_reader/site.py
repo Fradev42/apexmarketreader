@@ -837,7 +837,7 @@ bewaard in <code>raw_documents</code> en worden opnieuw gelezen door
 het CSV-bestand.</p>
 {failed_html}
 <h3 class="tussenkop">Ontbrekende waarden in de ingeladen lots</h3>
-<div class="tabel-wrap tabel-wrap--smal" role="region" aria-label="Ontbrekende waarden"
+<div class="tabel-wrap" role="region" aria-label="Ontbrekende waarden"
   tabindex="0"><table class="tabel"><caption class="visueel-verborgen">Ontbrekende waarden per
 veld</caption><thead><tr><th scope="col">Veld</th><th scope="col" class="bedrag">Ontbreekt
 </th><th scope="col" class="bedrag">Van</th></tr></thead><tbody>{missing_rows}</tbody>
@@ -1405,7 +1405,7 @@ def _source_data(lot: Observation) -> str:
 {_fact("Herkomst", _t(raw.origin))}
 </dl>
 <p class="zacht">De rij precies zoals ze werd ingeladen, vóór normalisatie.</p>
-<div class="tabel-wrap tabel-wrap--smal" role="region" aria-label="Ruw record" tabindex="0">
+<div class="tabel-wrap" role="region" aria-label="Ruw record" tabindex="0">
 <table class="tabel tabel--bron"><caption class="visueel-verborgen">Ruw record, veld per
 veld</caption><thead><tr><th scope="col">Veld</th><th scope="col">Waarde</th></tr></thead>
 <tbody>{trs}</tbody></table></div>

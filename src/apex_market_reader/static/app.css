@@ -258,6 +258,10 @@ main:has(> .sectie--vlak:last-child) { background: var(--kleur-vlak); }  /* no t
 /* ── Card grids ─────────────────────────────────────────── */
 .kaartraster, .klantraster { list-style: none; padding: 0; margin: 0; max-width: none; display: grid; gap: 1.25rem; }
 .kaartraster { grid-template-columns: repeat(auto-fill, minmax(min(100%, 17.5rem), 1fr)); }
+/* Rows fill the width (client_pages._raster_modifier): four cards = two rows of two on a
+   tablet, one row of four on a wide screen; never three plus a lone card. */
+@media (min-width: 40em) { .kaartraster--4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 75em) { .kaartraster--4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .klantraster { grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr)); }
 .autokaart { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
 .autokaart .foto { border-radius: 0; border-width: 0 0 1px; }
@@ -368,7 +372,12 @@ main:has(> .sectie--vlak:last-child) { background: var(--kleur-vlak); }  /* no t
 .tabel--vergelijkbaar th[scope="row"] { font-weight: 600; }
 
 /* Advice */
-.adviezen { list-style: none; padding: 0; margin: 0; max-width: none; display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); }
+.adviezen { list-style: none; padding: 0; margin: 0; max-width: none; display: grid; gap: 1rem; grid-template-columns: 1fr; }
+/* Two columns; an odd last advice spans both, so no half-empty row. */
+@media (min-width: 48em) {
+  .adviezen { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .adviezen > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
 .advies { background: var(--kleur-wit); border: var(--kaart-rand); border-left: 3px solid var(--kleur-accent); border-radius: var(--radius); padding: 1rem 1.25rem; }
 .advies-kop { display: flex; flex-wrap: wrap; gap: 0.4rem 0.75rem; align-items: center; margin-bottom: 0.4rem; font-weight: 600; }
 .advies-tekst { margin-bottom: 0.25rem; }
@@ -476,7 +485,7 @@ main:has(> .sectie--vlak:last-child) { background: var(--kleur-vlak); }  /* no t
   }
 }
 .bewegers-samenvatting {
-  display: grid; gap: 0.75rem 1.5rem; margin: 1.25rem 0 0; padding: 1rem 1.25rem;
+  display: grid; gap: 0.75rem 1.5rem; margin: 1.25rem 0 0; padding: 1rem 1.25rem; max-width: none;
   background: var(--kleur-wit); border: var(--kaart-rand); border-radius: var(--radius);
 }
 @media (min-width: 48em) { .bewegers-samenvatting { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

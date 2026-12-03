@@ -119,6 +119,12 @@ def _holding_photo(
     return photo(src, alt, view.title, size=size, eager=eager)
 
 
+def _raster_modifier(n: int) -> str:
+    """Card rows fill the content width: four cards go in rows of four (or two on a
+    tablet) rather than three plus one; counts divisible by three keep three columns."""
+    return " kaartraster--4" if n % 4 == 0 and n % 3 else ""
+
+
 def _fictitious_badge(pf: Portfolio) -> str:
     return pill("Fictieve voorbeeldklant") if pf.client.fictitious else ""
 
@@ -362,7 +368,7 @@ def render_home(
 <div class="kpi-rij kpi-rij--4">{kpis}</div>
 <p class="voetnoot">Verkoopratio = verkochte lots (ook na de veiling) gedeeld door de
 aangeboden lots; ingetrokken lots tellen niet mee. Prijzen in een andere munt zijn omgerekend
-aan de ECB-referentiekoers van de veilingdatum.</p>
+aan \u00e9\u00e9n indicatieve koers per munt (zie Systeem), niet de koers van de veilingdatum.</p>
 </div></section>
 <section class="sectie sectie--vlak" aria-labelledby="recent-titel"><div class="wrap">
 <div class="sectiekop-rij"><h2 id="recent-titel">Recente resultaten</h2>
@@ -620,7 +626,7 @@ geldt tot de volgende waardering; verkochte wagens vallen weg op hun verkoopdatu
 <button type="button" class="weergave-knop" data-weergave="tabel"
   aria-pressed="false">Tabel</button>
 </div></div>
-<ul class="kaartraster" id="bezit-kaarten">{cards}</ul>
+<ul class="kaartraster{_raster_modifier(len(pf.holdings))}" id="bezit-kaarten">{cards}</ul>
 <div id="bezit-tabel" class="bezit-tabel">
 <h3 class="tussenkop js-verberg">Dezelfde wagens als tabel</h3>
 {_holding_table(pf)}</div>
