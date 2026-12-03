@@ -92,6 +92,12 @@ uv run pytest -q
 uv run ruff check . && uv run ruff format --check .
 ```
 
+```bash
+npm test
+```
+
+`npm test` runs the currency script's tests with Node's built-in test runner.
+
 ## Preview deploys (Cloudflare Pages)
 
 Every push runs `.github/workflows/preview.yml`. It starts Postgres, runs the migration,
@@ -128,11 +134,22 @@ Charts are inline SVG rendered on the server, with a title, a description and th
 underlying figures in a collapsed table. Amounts are shown as `€ 1.234.567` and dates as
 `3 december 2026` (`nl.py`).
 
-**Currency.** Prices in another currency get an EUR equivalent at the stored ECB reference
-rate of their own date (`load-fx`, at most a week old); such figures are marked
-*omgerekend, indicatief* and the original amount is shown next to them. No rate is fetched
-from the web: an amount without a stored rate is left out of the totals and the page says
-so (the sample rates cover 2025 only).
+**Currency.** Every amount on every page goes through one helper (`money.py`), which renders
+`<span class="money" data-amount data-currency data-kind>` with the EUR figure as the main
+line and, when the original currency differs, the original in parentheses on a second line.
+Totals, sums, medians and changes are EUR aggregates and never get a parenthetical. The
+server writes EUR, so pages read fully without JavaScript. The *Valuta* selector in the top
+bar (EUR, GBP, CHF, USD) converts every amount in the browser (`static/valuta.js`, no
+libraries), formats it with `Intl.NumberFormat('nl-BE')` and remembers the choice in
+`localStorage`. Percentages are never converted.
+
+All conversions use one indicative rate per currency: the latest stored ECB reference rate
+(`load-fx`), embedded once per page as `<script type="application/json" id="fx-rates">`
+with its date. No rate is fetched from the web. The selector carries the disclosure
+*Omgerekend aan indicatieve koers van <datum>; niet de koers op de verkoopdatum.* The
+Python and JavaScript formatters are checked against the same fixture
+(`tests/fixtures/money_format.json`), and a build test fails on any amount rendered outside
+the helper (`tests/money_scan.py`).
 
 The dot plot on `/markt/` puts every sale on one shared axis as the sale price relative to
 its own low estimate: `vs_low_pct = (price / estimate_low − 1) × 100`, with the estimate

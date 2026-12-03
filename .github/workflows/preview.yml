@@ -64,6 +64,9 @@ jobs:
       - name: Install fonts (Fontsource)
         run: npm ci
 
+      - name: JavaScript tests (currency script)
+        run: npm test
+
       - name: Create test database
         run: PGPASSWORD=apex psql -h localhost -U apex -d apex_market_reader -c "CREATE DATABASE apex_market_reader_test"
 

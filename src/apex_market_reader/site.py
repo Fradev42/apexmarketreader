@@ -58,8 +58,9 @@ from apex_market_reader.dashboard import (
     share_above_estimate,
 )
 from apex_market_reader.enums import NormalisationStatus, ResultStatus, Steering, Transmission
-from apex_market_reader.fx import FxQuote, FxTable
+from apex_market_reader.fx import FxTable
 from apex_market_reader.layout import (
+    CURRENCY_SCRIPT,
     MONOGRAM_FILE,
     STYLESHEET,
     WORDMARK_FILE,
@@ -77,11 +78,31 @@ from apex_market_reader.lot_detail import (
     comparables,
     lot_completeness,
     lot_slug_base,
-    money_range,
     price_vs_estimate,
     timeline_events,
 )
-from apex_market_reader.models import Base, Client, Holding, Observation, RawDocument, Source
+from apex_market_reader.models import (
+    Base,
+    Client,
+    Holding,
+    HoldingValuation,
+    Observation,
+    RawDocument,
+    Source,
+)
+from apex_market_reader.money import (
+    ORIGINAL,
+    IndicativeFx,
+    aggregate,
+    current_rates,
+    disclosure,
+    load_display_rates,
+    money,
+    money_range,
+    title_attr,
+    titled,
+    using_rates,
+)
 from apex_market_reader.normalise.schemas import CSV_COLUMNS
 from apex_market_reader.portfolio import (
     PrivateClientDataError,
@@ -195,18 +216,6 @@ def basis_text(basis: str | None) -> str:
     return basis
 
 
-def _money_exact(minor: int | None, currency: str | None) -> str:
-    """``€ 98.500`` or ``GBP 98.500,50``: market prices keep their cents when stated."""
-    if minor is None or currency is None:
-        return ""
-    from apex_market_reader.normalise.parsing import CURRENCY_EXPONENTS
-
-    exponent = CURRENCY_EXPONENTS.get(currency, 2)
-    whole, fraction = divmod(minor, 10**exponent) if exponent else (minor, 0)
-    text = nl.number(whole) + (f",{fraction:0{exponent}d}" if fraction else "")
-    return f"€{nl.NBSP}{text}" if currency == "EUR" else f"{currency}{nl.NBSP}{text}"
-
-
 def whole_eur(minor: int | None) -> str:
     """``€ 1.002.674``: whole euros, rounded half up (converted amounts are approximate,
     so cents would suggest a precision that is not there)."""
@@ -267,38 +276,27 @@ def _kpis(rows: Sequence[LotRow]) -> str:
     unconverted = ex.sold_with_price - ex.compared
 
     if ex.compared:
-        total = nl.compact_eur(ex.total_eur_minor)
-        total_sub = (
-            f"{whole_eur(ex.total_eur_minor)} uit {ex.compared} "
-            f"{'verkoop' if ex.compared == 1 else 'verkopen'}"
-        )
+        total = aggregate(ex.total_eur_minor)
+        total_sub = f"uit {ex.compared} {'verkoop' if ex.compared == 1 else 'verkopen'}"
         if unconverted:
-            total_sub += f" · {unconverted} zonder wisselkoers niet meegeteld"
+            total_sub += f" \u00b7 {unconverted} zonder wisselkoers niet meegeteld"
     else:
         total, total_sub = _missing("Geen verkoop met een prijs in euro of een wisselkoers"), ""
 
     if ex.highest is not None and ex.lowest is not None:
-        hi = ex.highest
-        highest = nl.compact_eur(hi.price_eur_minor or 0)
-        exact = whole_eur(hi.price_eur_minor)
-        native = _money_exact(hi.price_minor, hi.currency)
-        highest_sub = escape(hi.title) + (
-            f'<span class="blok"><span class="nowrap">{escape(native)}</span> ≈ '
-            f'<span class="nowrap">{escape(exact)}</span></span>'
-            if hi.price_is_converted
-            else ""
-        )
+        hi, lo = ex.highest, ex.lowest
+        highest = money(hi.price_minor, hi.currency)
+        highest_sub = escape(hi.title)
         lowest_sub = (
-            f'<span class="blok tegel-noot">Laagste: {escape(whole_eur(ex.lowest.price_eur_minor))}'
-            f", {escape(ex.lowest.title)}</span>"
+            f'<span class="blok tegel-noot">Laagste: {money(lo.price_minor, lo.currency)}'
+            f", {escape(lo.title)}</span>"
         )
     else:
         highest, highest_sub, lowest_sub = _missing("Geen verkoop met een waarde in euro"), "", ""
 
     fx_note = (
-        "Prijzen in een andere munt zijn omgerekend aan de referentiekoers van de Europese "
-        "Centrale Bank op de veilingdatum, of de laatste werkdag ervoor; de gebruikte koersen "
-        'staan op de pagina <a href="../systeem/#koersen">Systeem</a>.'
+        f"{escape(disclosure())} De koersen staan op de pagina "
+        '<a href="../systeem/#koersen">Systeem</a>; het oorspronkelijke bedrag staat eronder.'
     )
     if unconverted:
         fx_note += (
@@ -391,17 +389,21 @@ def _short_name(r: LotRow) -> str:
     return " ".join(p for p in (r.make, r.model, f"· {r.year}" if r.year else "") if p)
 
 
-def _estimate_text(r: LotRow) -> str:
-    """``€ 550.000\u2013650.000``: the currency once, then low\u2013high."""
-    lo, hi = r.estimate_low_minor, r.estimate_high_minor
+def _braces(text: str) -> str:
+    """Literal text inside a money template."""
+    return text.replace("{", "{{").replace("}", "}}")
+
+
+def _estimate_template(r: LotRow) -> tuple[str, list[tuple[int | None, str | None, str]]]:
+    """The estimate for plain-text places (tooltips): template and amounts."""
+    lo, hi, cur = r.estimate_low_minor, r.estimate_high_minor, r.currency
     if lo is not None and hi is not None:
-        high = _money_exact(hi, r.currency).split(nl.NBSP, 1)[1]
-        return f"{_money_exact(lo, r.currency)}\u2013{high}"
+        return "{0} \u2013 {1}", [(lo, cur, ORIGINAL), (hi, cur, ORIGINAL)]
     if lo is not None:
-        return f"vanaf {_money_exact(lo, r.currency)}"
+        return "vanaf {0}", [(lo, cur, ORIGINAL)]
     if hi is not None:
-        return f"tot {_money_exact(hi, r.currency)}"
-    return ""
+        return "tot {0}", [(hi, cur, ORIGINAL)]
+    return "niet vermeld", []
 
 
 def _vs_row(r: LotRow, vs: VsEstimate, axis: VsAxis) -> str:
@@ -413,17 +415,21 @@ def _vs_row(r: LotRow, vs: VsEstimate, axis: VsAxis) -> str:
             f'<span class="stip-band" style="left:{axis.x(0):.2f}%;'
             f'width:{axis.x(vs.band_high_pct) - axis.x(0):.2f}%"></span>'
         )
-    estimate = _estimate_text(r)
-    price = _money_exact(r.price_minor, r.currency)
-    tip = f"{_year_title(r)}: verkocht voor {price}; schatting {estimate or 'niet vermeld'}"
+    est_template, est_amounts = _estimate_template(r)
+    n = len(est_amounts)
+    tip = title_attr(
+        f"{_braces(_year_title(r))}: verkocht voor {{{n}}}; schatting {est_template}",
+        [*est_amounts, (r.price_minor, r.currency, ORIGINAL)],
+    )
     words = _category_words(vs.category)
+    estimate = money_range(r.estimate_low_minor, r.estimate_high_minor, r.currency)
     return (
-        f'<li class="stiprij stiprij--{vs.category or "onbekend"}" title="{escape(tip)}">'
+        f'<li class="stiprij stiprij--{vs.category or "onbekend"}"{tip}>'
         f'<span class="stip-naam">{escape(_short_name(r))}</span>'
         f'<span class="stip-vlak" aria-hidden="true">{band}{mark}</span>'
         f'<span class="stip-waarde">{nl.signed_percent(pct)}</span>'
-        f'<span class="visueel-verborgen">: {escape(words)}. Verkocht voor {escape(price)}, '
-        f"schatting {escape(estimate or 'niet vermeld')}.</span></li>"
+        f'<span class="visueel-verborgen">: {escape(words)}. Verkocht voor '
+        f"{money(r.price_minor, r.currency)}, schatting {estimate or 'niet vermeld'}.</span></li>"
     )
 
 
@@ -559,51 +565,24 @@ _NO_PRICE_WHY = {
 
 
 def _price_cell(r: LotRow) -> tuple[str, str]:
-    """(html, sort key). The price in the currency of the sale, its basis below. The sort
-    key groups by currency, then amount; the EUR column compares across them."""
+    """(html, sort key). The price (in the chosen currency, the auction's own below when
+    it differs), then its basis. Sorted by its EUR value, so currencies compare."""
     if r.price_minor is None or r.currency is None:
         return _missing(_NO_PRICE_WHY.get(r.result, "Prijs niet vermeld in de bron")), ""
-    html = f'<span class="nowrap">{escape(_money_exact(r.price_minor, r.currency))}</span>'
+    html = money(r.price_minor, r.currency)
     html += f'<span class="zacht blok">{escape(basis_text(r.price_basis))}</span>'
-    return html, f"{r.currency}|{r.price_minor:020d}"
-
-
-def _fx_words(r: LotRow) -> str:
-    if r.fx is None:
-        return "Opgeslagen omrekening naar euro"
-    rate = format(r.fx.eur_rate.normalize(), "f").replace(".", ",")
-    return (
-        f"Omgerekend aan 1 {r.fx.currency} = € {rate}, de koers van "
-        f"{nl.date(r.fx.rate_date)} ({r.fx.source})"
-    )
-
-
-def _eur_cell(r: LotRow) -> tuple[str, str]:
-    """The sale price in EUR: as sold, or muted with ≈ when converted."""
-    if r.price_minor is None:
-        return _missing(_NO_PRICE_WHY.get(r.result, "Prijs niet vermeld in de bron")), ""
-    if r.price_eur_minor is None:
-        why = f"Geen wisselkoers opgeslagen voor {r.currency} op de veilingdatum"
-        return _missing(why), ""
-    if r.price_is_converted:
-        amount = escape(whole_eur(r.price_eur_minor))
-        html = (
-            f'<span class="zacht" title="{escape(_fx_words(r))}">≈&nbsp;{amount}</span>'
-            f'<span class="visueel-verborgen"> ({escape(_fx_words(r))})</span>'
-        )
-    else:
-        html = f'<span class="nowrap">{escape(_money_exact(r.price_eur_minor, "EUR"))}</span>'
-    return html, str(r.price_eur_minor)
+    eur = current_rates().to_eur_minor(r.price_minor, r.currency)
+    return html, str(eur) if eur is not None else ""
 
 
 def _estimate_cell(r: LotRow) -> tuple[str, str]:
     lo, hi = r.estimate_low_minor, r.estimate_high_minor
-    if lo is None and hi is None:
+    if (lo is None and hi is None) or r.currency is None:
         return _missing("Geen schatting vermeld"), ""
     first = lo if lo is not None else hi
-    # Allow a break after the dash, so a wide range wraps instead of being cut.
-    html = escape(_estimate_text(r)).replace("\u2013", "\u2013<wbr>")
-    return html, f"{r.currency}|{first:020d}"
+    assert first is not None
+    eur = current_rates().to_eur_minor(first, r.currency)
+    return money_range(lo, hi, r.currency), str(eur) if eur is not None else ""
 
 
 def _vs_cell(r: LotRow) -> tuple[str, str]:
@@ -642,9 +621,8 @@ def _mileage_cell(r: LotRow) -> tuple[str, str]:
 # data-sort. Mileage, matching numbers and restoration are on the lot pages.
 LOT_COLUMNS: tuple[tuple[str, str, str, int], ...] = (
     ("Lot", "text", "lot", 24),
-    ("Prijs", "text", "bedrag", 13),
-    ("In euro", "num", "bedrag", 12),
-    ("Schatting", "text", "bedrag", 14),
+    ("Prijs", "num", "bedrag", 17),
+    ("Schatting", "num", "bedrag", 22),
     ("t.o.v. sch.", "num", "bedrag", 8),
     ("Resultaat", "text", "", 11),
     ("Veiling", "text", "", 18),
@@ -683,7 +661,6 @@ def lot_cells(r: LotRow, slug: str, root: str = "../") -> list[tuple[str, str]]:
     return [
         _lot_cell(r, slug, root),
         _price_cell(r),
-        _eur_cell(r),
         _estimate_cell(r),
         _vs_cell(r),
         (_label(_result(r.result), _RESULT_KIND[r.result]), _result(r.result)),
@@ -720,9 +697,8 @@ SORT_HINTS = {
     "Lot": "Sorteert op merk, model en bouwjaar",
     "Veiling": "Sorteert op veilingdatum",
     "t.o.v. sch.": "Verkoopprijs tegenover de lage schatting; lots zonder komen achteraan",
-    "Prijs": "Sorteert op munt, dan bedrag",
-    "In euro": "Verkoopprijs in euro (omgerekend waar nodig); sorteert over munten heen",
-    "Schatting": "Sorteert op munt, dan lage schatting (munten worden niet omgerekend)",
+    "Prijs": "Sorteert op het omgerekende bedrag, over munten heen",
+    "Schatting": "Sorteert op de omgerekende lage schatting, over munten heen",
 }
 
 
@@ -750,10 +726,10 @@ def _lots_section(rows: Sequence[LotRow], slugs: dict[int, str]) -> str:
         " Alle veilinghuizen en veilingen in deze steekproef zijn fictief." if fictitious else ""
     )
     return f"""
-<p class="tabel-uitleg">Prijzen staan in de munt van de veiling ({currencies}); de kolom
-<em>In euro</em> geeft de waarde in euro, met ≈ als ze is omgerekend aan de ECB-koers van
-de veilingdatum. <em>t.o.v. sch.</em> is de verkoopprijs tegenover de lage schatting. Kies
-een rij om de pagina van dat lot te openen.{fiction_note}</p>
+<p class="tabel-uitleg">Prijzen staan in de gekozen valuta; de veilingen rekenden in
+{currencies}, en dat oorspronkelijke bedrag staat tussen haakjes eronder.
+{escape(disclosure())} <em>t.o.v. sch.</em> is de verkoopprijs tegenover de lage schatting,
+in de munt van de veiling. Kies een rij om de pagina van dat lot te openen.{fiction_note}</p>
 <p class="voetnoot">Een liggend streepje (<span aria-hidden="true">—</span>) betekent dat
 de waarde niet beschikbaar is; wijs het aan om te zien waarom.</p>
 <div class="filterbalk">
@@ -890,32 +866,28 @@ def _schema() -> str:
 
 
 def _fx_used(rows: Sequence[LotRow]) -> str:
-    """The exchange rates the market pages used, one line per currency and sale date."""
-    used: dict[tuple[str, dt.date | None], FxQuote] = {}
-    for r in rows:
-        if r.fx is not None and r.currency:
-            used[(r.currency, r.sale_date)] = r.fx
+    """The indicative rates every page converts with (one per currency)."""
+    rates = current_rates()
+    used = sorted(c for c in rates.eur if c != "EUR")
     if not used:
-        return (
-            "<p>Er zijn geen wisselkoersen gebruikt: elke prijs is in euro of niet omgerekend.</p>"
-        )
+        return "<p>Er zijn geen wisselkoersen geladen: bedragen staan in hun eigen munt.</p>"
     lines = "".join(
-        f"<tr><td>{escape(cur)}</td><td>{_t(nl.short_date(day), 'Geen veilingdatum')}</td>"
-        f"<td>{escape(nl.short_date(q.rate_date))}</td>"
-        f'<td class="bedrag">€ {escape(format(q.eur_rate.normalize(), "f").replace(".", ","))}</td>'
-        f"<td>{escape(q.source)}</td></tr>"
-        for (cur, day), q in sorted(used.items(), key=lambda i: (i[0][0], i[0][1] or dt.date.min))
+        f"<tr><td>{escape(cur)}</td><td>{escape(nl.short_date(rates.as_of))}</td>"
+        f'<td class="bedrag">1 {cur} = '
+        f"{escape(format(rates.eur[cur].normalize(), 'f').replace('.', ','))} EUR</td>"
+        f"<td>{escape(rates.source_label)}</td></tr>"
+        for cur in used
     )
     return f"""
-<p>Elke verkoop wordt omgerekend aan de koers van de veilingdatum of, als er die dag geen
-werd gepubliceerd (weekends en feestdagen), de laatste werkdag ervoor. Koersen worden geladen
-met <code>apex-mr load-fx</code> en bewaard in <code>fx_rates</code>. De klantpagina's
-gebruiken dezelfde koersen voor bedragen in een andere munt.</p>
+<p>Alle bedragen worden omgerekend aan \u00e9\u00e9n indicatieve koers per munt: de laatste
+opgeslagen ECB-referentiekoers, niet de koers op de verkoopdatum. Dezelfde koersen gebruikt
+de valutakeuze bovenaan elke pagina. Koersen worden geladen met <code>apex-mr load-fx</code>
+en bewaard in <code>fx_rates</code>.</p>
 <div class="tabel-wrap" role="region" aria-label="Gebruikte wisselkoersen" tabindex="0">
 <table class="tabel tabel--fx"><caption class="visueel-verborgen">Gebruikte wisselkoersen
-</caption><thead><tr><th scope="col">Munt</th><th scope="col">Veilingdatum</th>
-<th scope="col">Koersdatum</th><th scope="col" class="bedrag">1 eenheid =</th>
-<th scope="col">Bron</th></tr></thead><tbody>{lines}</tbody></table></div>"""
+</caption><thead><tr><th scope="col">Munt</th><th scope="col">Koersdatum</th>
+<th scope="col" class="bedrag">Koers</th><th scope="col">Bron</th></tr></thead>
+<tbody>{lines}</tbody></table></div>"""
 
 
 def render_system(
@@ -1108,16 +1080,10 @@ def _fact(label: str, value: str) -> str:
 
 def _key_facts(lot: Observation, row: LotRow) -> str:
     if row.price_minor is not None and row.currency is not None:
-        price = escape(_money_exact(row.price_minor, row.currency))
+        price = money(row.price_minor, row.currency)
         price += f'<span class="zacht blok">{escape(basis_text(row.price_basis))}</span>'
-        if row.price_is_converted and row.price_eur_minor is not None:
-            eur = whole_eur(row.price_eur_minor)
-            price += (
-                f'<span class="zacht blok">≈ {escape(eur)} (omgerekend, indicatief)</span>'
-                f'<span class="zacht blok">{escape(_fx_words(row))}</span>'
-            )
-        elif row.currency != "EUR":
-            price += '<span class="zacht blok">Geen waarde in euro: geen koers opgeslagen</span>'
+        if row.currency not in current_rates().eur:
+            price += '<span class="zacht blok">Niet omgerekend: geen koers opgeslagen</span>'
     else:
         price = _missing(_NO_PRICE_WHY.get(row.result, "Prijs niet vermeld in de bron"))
     estimate = money_range(row.estimate_low_minor, row.estimate_high_minor, row.currency)
@@ -1125,7 +1091,7 @@ def _key_facts(lot: Observation, row: LotRow) -> str:
     return f"""
 <dl class="feiten feiten--groot">
 {_fact("Prijs", price)}
-{_fact("Schatting", _t(estimate, "Geen schatting vermeld"))}
+{_fact("Schatting", estimate or _missing("Geen schatting vermeld"))}
 {_fact("Kilometerstand", mileage)}
 {_fact("Veilinghuis", _t(_house_name(row.auction_house)))}
 {_fact("Veiling", _t(lot.sale_name))}
@@ -1176,15 +1142,22 @@ def _range_svg(pve: PriceVsEstimate) -> str:
         parts.append(
             f'<text class="prijs-label" x="{_clamp(x, 13, 87):.2f}%" y="22">verkoopprijs</text>'
         )
-    desc = [pve.summary.rstrip(".") + "."]
-    if lo is not None or hi is not None:
-        desc.append(f"Schatting {money_range(lo, hi, pve.currency)}.")
+    template = _braces(pve.summary.rstrip(".")) + "."
+    amounts: list[tuple[int | None, str | None, str]] = []
+    if lo is not None and hi is not None:
+        template += " Schatting {0} \u2013 {1}."
+        amounts += [(lo, pve.currency, ORIGINAL), (hi, pve.currency, ORIGINAL)]
+    elif lo is not None or hi is not None:
+        template += f" Schatting {'vanaf' if lo is not None else 'tot'} {{0}}."
+        amounts.append((lo if lo is not None else hi, pve.currency, ORIGINAL))
     if pve.price_minor is not None:
-        desc.append(f"Verkoopprijs {_money_exact(pve.price_minor, pve.currency)}.")
+        template += f" Verkoopprijs {{{len(amounts)}}}."
+        amounts.append((pve.price_minor, pve.currency, ORIGINAL))
+    desc = titled("desc", template, amounts).replace("<desc", '<desc id="pve-desc"', 1)
     return (
         '<svg class="spanne" width="100%" height="104" role="img" '
         'aria-labelledby="pve-titel pve-desc"><title id="pve-titel">Verkoopprijs tegenover de '
-        f'schatting vooraf</title><desc id="pve-desc">{escape(" ".join(desc))}</desc>'
+        f"schatting vooraf</title>{desc}"
         f"{''.join(parts)}</svg>"
     )
 
@@ -1194,10 +1167,13 @@ def _price_vs_estimate(row: LotRow) -> str:
     if pve.state in ("nothing", "no_estimate"):
         return f'<p class="leeg-blok">{escape(pve.summary)}</p>'
     lines = [
-        _fact("Schatting", _t(money_range(pve.low_minor, pve.high_minor, pve.currency))),
+        _fact(
+            "Schatting",
+            money_range(pve.low_minor, pve.high_minor, pve.currency) or _missing(NOT_STATED),
+        ),
         _fact(
             "Verkoopprijs",
-            escape(_money_exact(pve.price_minor, pve.currency))
+            money(pve.price_minor, pve.currency)
             if pve.price_minor is not None
             else _missing(pve.summary),
         ),
@@ -1274,34 +1250,36 @@ def _dot_plot(comps: Comparables) -> str:
     marks = ['<line class="as" x1="2%" x2="98%" y1="50" y2="50"/>']
     for r in sorted(points, key=lambda r: r.id == comps.this.id):  # this lot drawn last
         x = 4 + 92 * ((r.price_minor or 0) - d0) / (d1 - d0)
-        tip = f"{_year_title(r)}: {_money_exact(r.price_minor, currency)}"
+        amount = [(r.price_minor, currency, ORIGINAL)]
+        tip = titled("title", f"{_braces(_year_title(r))}: {{0}}", amount)
         if r.id == comps.this.id:
+            this_tip = titled("title", f"Dit lot. {_braces(_year_title(r))}: {{0}}", amount)
             marks.append(
                 f'<circle class="punt punt--dit" cx="{x:.2f}%" cy="50" r="10">'
-                f"<title>Dit lot. {escape(tip)}</title></circle>"
+                f"{this_tip}</circle>"
                 f'<text class="prijs-label" x="{_clamp(x, 10, 90):.2f}%" y="24">dit lot</text>'
             )
         else:
-            marks.append(
-                f'<circle class="punt" cx="{x:.2f}%" cy="50" r="7"><title>{escape(tip)}</title>'
-                "</circle>"
-            )
+            marks.append(f'<circle class="punt" cx="{x:.2f}%" cy="50" r="7">{tip}</circle>')
     marks.append(
         f'<text class="as-label as-label--begin" x="2%" y="86">'
-        f"{escape(_money_exact(lo_v, currency))}</text>"
+        f"{money(lo_v, currency, tag='text')}</text>"
         f'<text class="as-label as-label--eind" x="98%" y="86">'
-        f"{escape(_money_exact(hi_v, currency))}</text>"
+        f"{money(hi_v, currency, tag='text')}</text>"
     )
-    desc = "; ".join(
-        f"{_year_title(r)}{' (dit lot)' if r.id == comps.this.id else ''}: "
-        f"{_money_exact(r.price_minor, currency)}"
-        for r in points
-    )
+    desc = titled(
+        "desc",
+        "; ".join(
+            f"{_braces(_year_title(r))}{' (dit lot)' if r.id == comps.this.id else ''}: {{{i}}}"
+            for i, r in enumerate(points)
+        ),
+        [(r.price_minor, currency, ORIGINAL) for r in points],
+    ).replace("<desc", '<desc id="stip-desc"', 1)
     return (
         '<svg class="stippen" width="100%" height="96" role="img" '
         'aria-labelledby="stip-titel stip-desc"><title id="stip-titel">Verkoopprijzen van dit '
-        f'merk en model in {escape(currency or "")}</title><desc id="stip-desc">{escape(desc)}'
-        f"</desc>{''.join(marks)}</svg>"
+        f"merk en model in {escape(currency or '')}</title>{desc}"
+        f"{''.join(marks)}</svg>"
         '<p class="legenda zacht" aria-hidden="true">'
         + (
             '<span class="legenda-punt legenda-punt--dit"></span> dit lot '
@@ -1409,7 +1387,7 @@ def _source_data(lot: Observation) -> str:
     )
     imported = nl.date(raw.fetched_at.date()) if raw.fetched_at else ""
     return f"""
-<details class="kaart technisch">
+<details class="kaart technisch" data-ruw>
 <summary>Brongegevens</summary>
 <dl class="feiten">
 {_fact("Bron", escape(lot.source.name))}
@@ -1577,7 +1555,7 @@ def _copy_assets(out_dir: Path) -> None:
     assets = out_dir / "assets"
     assets.mkdir(parents=True, exist_ok=True)
     (out_dir / STYLESHEET).write_text(stylesheet(), encoding="utf-8")
-    for target in (WORDMARK_FILE, MONOGRAM_FILE):
+    for target in (WORDMARK_FILE, MONOGRAM_FILE, CURRENCY_SCRIPT):
         name = target.split("/")[-1]
         (out_dir / target).write_bytes(static.joinpath(name).read_bytes())
 
@@ -1601,6 +1579,58 @@ def _copy_media(clients: Sequence[Client], media_dir: Path, out_dir: Path) -> Me
 def _write(path: Path, html: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(html, encoding="utf-8")
+
+
+def _data_currencies(session: Session) -> set[str]:
+    """Every currency an amount on the site can be in."""
+    found: set[str] = set()
+    for column in (
+        Observation.currency,
+        Holding.acquisition_currency,
+        Holding.sold_currency,
+        HoldingValuation.currency,
+    ):
+        found.update(c for c in session.scalars(select(column).distinct()) if c)
+    return found
+
+
+def _write_pages(
+    session: Session,
+    out_dir: Path,
+    info: BuildInfo,
+    now: dt.datetime,
+    clients: Sequence[Client],
+    media: Media,
+    fonts: list[str],
+) -> None:
+    """Render every page. Amounts are converted at the indicative ``rates`` (one rate per
+    currency), both here and in the browser."""
+    fx = IndicativeFx(current_rates())
+    data = load_site_data(session, fx)
+    chrome = Chrome(
+        built_at=now,
+        commit=info.commit,
+        sample_data=all(c.fictitious for c in clients),
+        fonts=tuple(fonts),
+    )
+    market = Market(data.rows, data.slugs, data.updated_at)
+    portfolios = [portfolio(c, fx) for c in clients]
+
+    index = out_dir / "index.html"
+    _write(index, render_home(market, portfolios, chrome, media, now.date()))
+    _write(out_dir / "klanten" / "index.html", render_clients(portfolios, chrome))
+    for pf in portfolios:
+        base = out_dir / "klanten" / pf.client.slug
+        _write(base / "index.html", render_portfolio(pf, media, chrome))
+        for view in pf.holdings:
+            _write(base / view.slug / "index.html", render_holding(pf, view, market, media, chrome))
+    _write(out_dir / "markt" / "index.html", render_market(data, chrome))
+    _write(out_dir / "systeem" / "index.html", render_system(session, info, now, data, chrome))
+    # One page per normalised lot. Rows that failed validation have no lot, so no page.
+    for i, lot in enumerate(data.lots):
+        _write(
+            out_dir / "lots" / data.slugs[lot.id] / "index.html", render_lot_page(data, i, chrome)
+        )
 
 
 def build_site(
@@ -1642,32 +1672,9 @@ def build_site(
     _copy_assets(out_dir)
     media = _copy_media(clients, media_dir or Path("media"), out_dir)
 
-    fx = FxTable.load(session)
-    data = load_site_data(session, fx)
-    chrome = Chrome(
-        built_at=now,
-        commit=info.commit,
-        sample_data=all(c.fictitious for c in clients),
-        fonts=tuple(fonts),
-    )
-    market = Market(data.rows, data.slugs, data.updated_at)
-    portfolios = [portfolio(c, fx) for c in clients]
-
-    index = out_dir / "index.html"
-    _write(index, render_home(market, portfolios, chrome, media, now.date()))
-    _write(out_dir / "klanten" / "index.html", render_clients(portfolios, chrome))
-    for pf in portfolios:
-        base = out_dir / "klanten" / pf.client.slug
-        _write(base / "index.html", render_portfolio(pf, media, chrome))
-        for view in pf.holdings:
-            _write(base / view.slug / "index.html", render_holding(pf, view, market, media, chrome))
-    _write(out_dir / "markt" / "index.html", render_market(data, chrome))
-    _write(out_dir / "systeem" / "index.html", render_system(session, info, now, data, chrome))
-    # One page per normalised lot. Rows that failed validation have no lot, so no page.
-    for i, lot in enumerate(data.lots):
-        _write(
-            out_dir / "lots" / data.slugs[lot.id] / "index.html", render_lot_page(data, i, chrome)
-        )
+    rates = load_display_rates(session, _data_currencies(session))
+    with using_rates(rates):
+        _write_pages(session, out_dir, info, now, clients, media, fonts)
     # Cloudflare Pages: keep previews out of search engines.
     (out_dir / "_headers").write_text("/*\n  X-Robots-Tag: noindex\n", encoding="utf-8")
-    return index, bool(fonts)
+    return out_dir / "index.html", bool(fonts)

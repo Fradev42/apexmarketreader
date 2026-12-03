@@ -19,10 +19,31 @@ from dataclasses import dataclass
 from html import escape
 
 from apex_market_reader import __version__, nl
+from apex_market_reader.money import (
+    AGGREGATE,
+    aggregate,
+    axis_label,
+    current_rates,
+    disclosure,
+    money,
+    rates_script,
+    selector,
+    titled,
+)
 
 WORDMARK_FILE = "assets/apex-wordmark.svg"  # the APEX letters of the official logo
 MONOGRAM_FILE = "assets/apex-monogram.svg"  # its "A", for the favicon
 STYLESHEET = "assets/apex.css"
+CURRENCY_SCRIPT = "assets/valuta.js"
+# Runs in <head>, before anything is drawn: marks that JS runs (the currency selector is
+# only shown then) and, when another currency was chosen before, hides the amounts until
+# valuta.js has converted them, so EUR never flashes. A timer lifts that if it fails.
+HEAD_SCRIPT = (
+    "(function(){var d=document.documentElement;d.classList.add('js');"
+    "try{var v=localStorage.getItem('apex-valuta');if(v&&v!=='EUR'){"
+    "d.setAttribute('data-valuta-wacht','');"
+    "setTimeout(function(){d.removeAttribute('data-valuta-wacht')},2000)}}catch(e){}})();"
+)
 # The wordmark's viewBox is 174.37 x 40.36.
 WORDMARK_WIDTH, WORDMARK_HEIGHT = 174, 40
 
@@ -63,8 +84,8 @@ def _topbar(root: str, active: str, chrome: Chrome) -> str:
 <a class="merk" href="{root or "./"}"><img src="{root}{WORDMARK_FILE}"
   alt="APEX — naar het overzicht" width="{WORDMARK_WIDTH}" height="{WORDMARK_HEIGHT}"></a>
 <nav class="hoofdmenu" aria-label="Hoofdmenu"><ul>{"".join(items)}</ul></nav>
-<p class="topbalk-meta">{badge}<span class="bouwdatum">Bijgewerkt
-<time datetime="{built.isoformat()}">{nl.date(built)}</time></span></p>
+<div class="topbalk-meta">{selector()}{badge}<span class="bouwdatum">Bijgewerkt
+<time datetime="{built.isoformat()}">{nl.date(built)}</time></span></div>
 </div>
 </header>"""
 
@@ -81,6 +102,7 @@ def _footer(chrome: Chrome) -> str:
 <div class="wrap voet-in">
 <p class="voet-naam">{escape(TRADE_NAME)}</p>
 <p>{DISCLAIMER}{sample}</p>
+<p class="voet-koers">{escape(disclosure())} Bron: {escape(current_rates().source_label)}.</p>
 <p class="voet-versie">Versie {escape(__version__)}{commit} · gebouwd
 {nl.date(chrome.built_at.date())}</p>
 </div>
@@ -109,6 +131,7 @@ def page(
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 {meta}<title>{escape(title)} · APEX Collection Care</title>
+<script>{HEAD_SCRIPT}</script>
 <link rel="icon" href="{root}{MONOGRAM_FILE}" type="image/svg+xml">
 {fonts}<link rel="stylesheet" href="{root}{STYLESHEET}">
 </head>
@@ -119,6 +142,8 @@ def page(
 {body}
 </main>
 {_footer(chrome)}
+{rates_script()}
+<script src="{root}{CURRENCY_SCRIPT}"></script>
 {js}</body></html>
 """
 
@@ -146,7 +171,8 @@ def delta(minor: int | None, pct: float | None, *, stacked: bool = False) -> str
     pct_text = (
         f' <span class="{pct_cls}">({nl.signed_percent(pct)})</span>' if pct is not None else ""
     )
-    return f'<span class="delta delta--{kind}">{mark}{nl.signed_eur(minor)}{pct_text}</span>'
+    amount = aggregate(minor, signed=True)
+    return f'<span class="delta delta--{kind}">{mark}{amount}{pct_text}</span>'
 
 
 def kpi(label: str, figure: str, sub: str = "", *, figure_class: str = "") -> str:
@@ -156,10 +182,6 @@ def kpi(label: str, figure: str, sub: str = "", *, figure_class: str = "") -> st
         f'<div class="kaart kpi"><h3 class="kpi-label">{label}</h3>'
         f'<p class="{cls}">{figure}</p>{sub_html}</div>'
     )
-
-
-def converted_note(text: str = "omgerekend, indicatief") -> str:
-    return f'<span class="omgerekend">{escape(text)}</span>'
 
 
 # --------------------------------------------------------------------------- photos
@@ -226,15 +248,6 @@ def _nice_step(span: float, ticks: int = 4) -> int:
     return int(10 * magnitude)  # pragma: no cover
 
 
-def _axis_eur(whole: int) -> str:
-    if abs(whole) >= 1_000_000:
-        m = f"{whole / 1_000_000:.2f}".rstrip("0").rstrip(".").replace(".", ",")
-        return f"€{nl.NBSP}{m}{nl.NBSP}mln"
-    if abs(whole) >= 10_000:
-        return f"€{nl.NBSP}{nl.number(whole // 1000)}k"
-    return f"€{nl.NBSP}{nl.number(whole)}"
-
-
 @dataclass(frozen=True)
 class _Frame:
     width: int
@@ -278,8 +291,14 @@ def _line_svg(
         yy = y(v)
         grid.append(
             f'<line class="raster" x1="{f.left}" x2="{f.width - f.right}" y1="{yy:.1f}" '
-            f'y2="{yy:.1f}"/><text class="as-tekst" x="{f.left - 10}" y="{yy + f.font / 3:.1f}" '
-            f'text-anchor="end">{_axis_eur(v)}</text>'
+            f'y2="{yy:.1f}"/>'
+            + axis_label(
+                v * 100,
+                "as-tekst",
+                x=str(f.left - 10),
+                y=f"{yy + f.font / 3:.1f}",
+                text_anchor="end",
+            )
         )
     first_year, last_year = dt.date.fromordinal(d0).year, dt.date.fromordinal(d1).year
     years = list(range(first_year + 1, last_year + 1))
@@ -305,11 +324,11 @@ def _line_svg(
     last_x, last_y = x(days[-1]), y(values[-1])
     end_label = (
         f'<text class="lijn-label" x="{last_x - 6:.1f}" y="{last_y - 12:.1f}" '
-        f'text-anchor="end">{nl.eur(points[-1][1])}</text>'
+        f'text-anchor="end">{money(points[-1][1], "EUR", kind=AGGREGATE, tag="text")}</text>'
     )
     return f"""<svg class="lijngrafiek" viewBox="0 0 {f.width} {f.height}" role="img"
   aria-labelledby="{ident}-t {ident}-d" style="--letter:{f.font}px">
-<title id="{ident}-t">{escape(title)}</title><desc id="{ident}-d">{escape(desc)}</desc>
+<title id="{ident}-t">{escape(title)}</title>{desc.replace("<desc", f'<desc id="{ident}-d"', 1)}
 {"".join(grid)}
 <line class="as-lijn" x1="{f.left}" x2="{f.width - f.right}" y1="{f.height - f.bottom}"
   y2="{f.height - f.bottom}"/>
@@ -330,18 +349,23 @@ def value_chart(
     if not points:
         return '<p class="leeg-blok">Nog geen waarderingen.</p>'
     first, last = points[0], points[-1]
-    desc = (
-        f"Van {nl.eur(first[1])} op {nl.date(first[0])} naar {nl.eur(last[1])} op "
-        f"{nl.date(last[0])}, {len(points)} meetpunten."
+    template = (
+        f"Van {{0}} op {nl.date(first[0])} naar {{1}} op {nl.date(last[0])}, "
+        f"{len(points)} meetpunten."
+    )
+    amounts = [(first[1], "EUR", AGGREGATE), (last[1], "EUR", AGGREGATE)]
+    desc = titled("desc", template, amounts)
+    caption = titled("figcaption", template, amounts).replace(
+        "<figcaption", '<figcaption class="visueel-verborgen"', 1
     )
     rows = "".join(
-        f'<tr><td>{nl.date(d)}</td><td class="bedrag">{nl.eur(v)}</td></tr>' for d, v in points
+        f'<tr><td>{nl.date(d)}</td><td class="bedrag">{aggregate(v)}</td></tr>' for d, v in points
     )
     note_html = f'<p class="grafiek-noot">{note}</p>' if note else ""
     return f"""<figure class="lijnfiguur">
 <div class="grafiek-breed">{_line_svg(points, _WIDE, title, desc, ident + "-b")}</div>
 <div class="grafiek-smal">{_line_svg(points, _NARROW, title, desc, ident + "-s")}</div>
-<figcaption class="visueel-verborgen">{escape(desc)}</figcaption>
+{caption}
 </figure>
 {note_html}
 <details class="cijfers"><summary>Toon de cijfers</summary>
@@ -359,7 +383,7 @@ def allocation_bars(rows: Sequence[tuple[str, int, int]], label: str) -> str:
     items = "".join(
         f'<li class="verdeling-rij"><span class="verdeling-naam">{escape(name)}</span>'
         f'<span class="verdeling-waarde"><strong>{pct}%</strong> '
-        f'<span class="zacht">{nl.eur(minor)}</span></span>'
+        f'<span class="zacht">{aggregate(minor)}</span></span>'
         f'<span class="verdeling-spoor" aria-hidden="true"><span class="verdeling-vulling" '
         f'style="width:{pct}%"></span></span></li>'
         for name, minor, pct in rows

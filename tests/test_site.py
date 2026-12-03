@@ -142,7 +142,7 @@ def test_porsche_rs_page(session: Session, tmp_path: Path) -> None:
     html = page.read_text(encoding="utf-8")
     eur = "\u20ac\u00a0"
     assert f"{eur}621.000" in html
-    assert f"{eur}550.000 tot {eur}650.000" in html
+    assert f"{eur}550.000 \u2013 {eur}650.000" in html
     assert "Binnen de schatting: 13% boven de lage en 4% onder de hoge schatting" in html
     assert '<circle class="prijs-punt"' in html  # the price marker in the range bar
     assert '<rect class="schatting"' in html
@@ -151,8 +151,11 @@ def test_porsche_rs_page(session: Session, tmp_path: Path) -> None:
     assert "Verkoopprijzen in EUR, dit lot gemarkeerd. Niet getekend: 1 verkoop in USD" in html
     assert html.count('<circle class="punt punt--dit"') == 1
     assert html.count('<circle class="punt"') == 3
-    assert f"<title>1972 Porsche 911 2.4 S: {eur}236.900</title>" in html
-    assert f"<title>Dit lot. 1973 Porsche 911 Carrera RS 2.7 Touring: {eur}621.000</title>" in html
+    assert f'data-money-target="text">1972 Porsche 911 2.4 S: {eur}236.900</title>' in html
+    assert (
+        f'data-money-target="text">Dit lot. 1973 Porsche 911 Carrera RS 2.7 Touring: '
+        f"{eur}621.000</title>" in html
+    )
     assert "Lotnummer</dt><dd>101" in html
     assert "6 van 6 kerngegevens" in html
 
@@ -223,7 +226,7 @@ def test_market_dot_plot_and_table(session: Session, tmp_path: Path) -> None:
     head = re.search(r"<thead>(.*?)</thead>", html, re.S)
     assert head is not None
     labels = re.findall(r'<button type="button" class="sorteer"[^>]*>([^<]+)<', head.group(1))
-    assert labels == ["Lot", "Prijs", "In euro", "Schatting", "t.o.v. sch.", "Resultaat", "Veiling"]
+    assert labels == ["Lot", "Prijs", "Schatting", "t.o.v. sch.", "Resultaat", "Veiling"]
     assert 'data-label="t.o.v. sch." data-sort="12.909091"' in html  # the RS, sortable
     assert "Geen prijs: het lot werd ingetrokken" in html  # dash tooltip in t.o.v. sch.
 

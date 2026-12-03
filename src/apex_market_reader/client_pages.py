@@ -26,7 +26,6 @@ from apex_market_reader.layout import (
     Chrome,
     allocation_bars,
     badge,
-    converted_note,
     delta,
     kpi,
     page,
@@ -34,6 +33,7 @@ from apex_market_reader.layout import (
     value_chart,
 )
 from apex_market_reader.models import HoldingAdvice
+from apex_market_reader.money import aggregate, disclosure, money
 from apex_market_reader.portfolio import (
     DEFAULT_PERIOD,
     PERIOD_3M,
@@ -79,19 +79,11 @@ class Market:
 
 
 def _eur_amount(amount: EurAmount | None, missing: str = "niet bekend") -> str:
+    """A stored amount (valuation, acquisition or sale price) in the chosen currency, its
+    own currency in parentheses below when that differs."""
     if amount is None:
         return f'<span class="zacht">{missing}</span>'
-    text = nl.eur(amount.minor)
-    if amount.converted and amount.fx is not None:
-        original = nl.money(amount.original_minor, amount.original_currency)
-        title = (
-            f"{original} omgerekend aan de ECB-referentiekoers van {nl.date(amount.fx.rate_date)}"
-        )
-        return (
-            f'<span title="{escape(title)}">≈{nl.NBSP}{text}</span> '
-            f'{converted_note()} <span class="zacht nowrap">({original})</span>'
-        )
-    return text
+    return money(amount.original_minor, amount.original_currency)
 
 
 def _year_title(view: HoldingView) -> str:
@@ -165,12 +157,7 @@ def recent_results(rows: Sequence[LotRow], n: int = 6) -> list[LotRow]:
 def _result_card(row: LotRow, slug: str | None, root: str) -> str:
     title = f"{row.make} {row.model}"
     year = f"{row.year} " if row.year else ""
-    price = nl.money(row.price_minor, row.currency)
-    eur_line = ""
-    if row.price_is_converted and row.price_eur_minor is not None:
-        eur_line = (
-            f'<p class="kaart-sub">≈{nl.NBSP}{nl.eur(row.price_eur_minor)} {converted_note()}</p>'
-        )
+    price = money(row.price_minor, row.currency)
     link = f"{root}lots/{slug}/" if slug else None
     heading = f'<a href="{link}">{escape(year + title)}</a>' if link else escape(year + title)
     where = ", ".join(p for p in (_venue(row.auction_house), nl.short_date(row.sale_date)) if p)
@@ -179,7 +166,7 @@ def _result_card(row: LotRow, slug: str | None, root: str) -> str:
 {photo(None, f"{year}{title}", title, size="kaart")}
 <div class="autokaart-tekst">
 <h3 class="autokaart-titel">{heading}</h3>{variant}
-<p class="autokaart-bedrag">{escape(price)}</p>{eur_line}
+<p class="autokaart-bedrag">{price}</p>
 <p class="autokaart-badges">{badge(nl.RESULT_LABELS[row.result], "verkocht-vol")}
 {_vs_badge(row)}</p>
 <p class="kaart-sub">{escape(where)}</p>
@@ -215,15 +202,14 @@ def _mover_row(m: Mover, media: Media) -> str:
     image = view.primary_image
     src = media.url(client.slug, view.slug, image.file_path, "") if image is not None else None
     start_label = "aankoop" if m.start_date == view.holding.acquisition_date else "waardering"
-    note = f" {converted_note()}" if m.converted else ""
     return f"""<li><a class="beweger" href="klanten/{client.slug}/{view.slug}/">
 {photo(src, "", view.title, size="beweger", decorative=True)}
 <span class="beweger-tekst"><span class="beweger-naam">{escape(_year_title(view))}</span>
 <span class="beweger-klant">{escape(client.display_name)}</span>
-<span class="beweger-van">van {nl.eur(m.start.minor)} ({start_label} {nl.short_date(m.start_date)})\
-{note}</span></span>
-<span class="beweger-cijfers"><span class="beweger-waarde">{nl.eur(m.end.minor)}</span>
-{_pill(m)}<span class="beweger-euro">{nl.signed_eur(m.change_minor)}</span></span>
+<span class="beweger-van">van {_eur_amount(m.start)} \
+({start_label} {nl.short_date(m.start_date)})</span></span>
+<span class="beweger-cijfers"><span class="beweger-waarde">{_eur_amount(m.end)}</span>
+{_pill(m)}<span class="beweger-euro">{aggregate(m.change_minor, signed=True)}</span></span>
 </a></li>"""
 
 
@@ -249,7 +235,7 @@ def _movers_panel(mv: Movers, label: str, media: Media) -> str:
             f"{nl.date(mv.period_start)}."
         )
     change = (
-        f"{nl.signed_eur(mv.change_minor)} ({nl.signed_percent_precise(mv.change_pct)})"
+        f"{aggregate(mv.change_minor, signed=True)} ({nl.signed_percent_precise(mv.change_pct)})"
         if mv.change_pct is not None
         else "\u2014"
     )
@@ -265,7 +251,7 @@ data-periode="{mv.period}">
 <dl class="bewegers-samenvatting">
 <div><dt>Gewaardeerd in deze periode</dt><dd>{nl.cars(mv.compared)}</dd></div>
 <div><dt>Totale indicatieve waarde, alle collecties</dt>\
-<dd>{nl.eur(mv.total_value_minor)}</dd></div>
+<dd>{aggregate(mv.total_value_minor)}</dd></div>
 <div><dt>Verandering in de periode</dt><dd>{change}</dd></div>
 </dl>
 </div>"""
@@ -345,9 +331,9 @@ def render_home(
             ),
             kpi(
                 "Mediaan resultaat",
-                nl.eur(median) if median is not None else "—",
+                aggregate(median, missing="\u2014"),
                 f"over verkochte lots; {converted} {'prijs' if converted == 1 else 'prijzen'} "
-                f"{converted_note()}",
+                "omgerekend",
             ),
             kpi(
                 "Meest recente verkoop",
@@ -408,7 +394,7 @@ def _client_card(pf: Portfolio) -> str:
 {_fictitious_badge(pf)}</p>
 <dl class="klantkaart-cijfers">
 <div><dt>Indicatieve waarde</dt>
-<dd class="klantkaart-waarde">{nl.eur(s.total_value_minor)}</dd></div>
+<dd class="klantkaart-waarde">{aggregate(s.total_value_minor)}</dd></div>
 <div><dt>Sinds aankoop</dt><dd>{change}</dd></div>
 <div><dt>Laatste waardering</dt><dd>{last}</dd></div>
 </dl>
@@ -525,10 +511,7 @@ def _summary_notes(pf: Portfolio) -> str:
         names = ", ".join(_year_title(v) for v in s.without_cost)
         notes.append(f"Aankoopprijs onbekend, dus niet in het resultaat: {escape(names)}.")
     if pf.uses_conversion:
-        notes.append(
-            "Bedragen in een andere munt zijn omgerekend aan de ECB-referentiekoers van hun "
-            "eigen datum (omgerekend, indicatief)."
-        )
+        notes.append(f"{escape(disclosure())} Het oorspronkelijke bedrag staat tussen haakjes.")
     if pf.sold:
         notes.append(
             "Verkochte wagens tellen niet mee in de waarde en het niet-gerealiseerde resultaat."
@@ -555,12 +538,12 @@ def render_portfolio(pf: Portfolio, media: Media, chrome: Chrome) -> str:
         [
             kpi(
                 "Indicatieve waarde",
-                nl.compact_eur(s.total_value_minor),
-                f"{nl.cars(s.valued)} gewaardeerd · {nl.eur(s.total_value_minor)}",
+                aggregate(s.total_value_minor),
+                f"{nl.cars(s.valued)} gewaardeerd",
             ),
             kpi(
                 "Aankoopwaarde",
-                nl.compact_eur(s.total_cost_minor),
+                aggregate(s.total_cost_minor),
                 f"van de {nl.cars(s.compared)} met beide bedragen",
             ),
             kpi(
@@ -709,19 +692,13 @@ def _comparables_table(view: HoldingView, market: Market) -> str:
         slug = market.slugs.get(r.id)
         name = escape(" ".join(p for p in (r.make, r.model, r.variant) if p))
         link = f'<a href="../../../lots/{slug}/">{name}</a>' if slug else name
-        eur = ""
-        if r.price_is_converted and r.price_eur_minor is not None:
-            eur = (
-                f'<span class="blok zacht">≈{nl.NBSP}{nl.eur(r.price_eur_minor)} '
-                f"{converted_note()}</span>"
-            )
         trs.append(
             f'<tr><th scope="row">{link}</th><td class="bedrag">{r.year or "—"}</td>'
             f"<td>{escape(_venue(r.auction_house))}"
             f'<span class="blok zacht">{escape(r.location or "")}</span></td>'
             f"<td>{nl.short_date(r.sale_date)}</td>"
             f"<td>{escape(nl.RESULT_LABELS[r.result])}</td>"
-            f'<td class="bedrag">{nl.money(r.price_minor, r.currency)}{eur}</td></tr>'
+            f'<td class="bedrag">{money(r.price_minor, r.currency)}</td></tr>'
         )
     return f"""<div class="tabel-wrap tabel-wrap--plak" role="region" tabindex="0"
   aria-label="Vergelijkbare verkopen"><table class="tabel tabel--vergelijkbaar">

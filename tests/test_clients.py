@@ -16,6 +16,7 @@ from apex_market_reader.models import Client, Holding, HoldingValuation
 from apex_market_reader.portfolio import PrivateClientDataError
 from apex_market_reader.site import BuildInfo, build_site
 from tests.conftest import FIXTURES, ROOT, SAMPLE_CSV
+from tests.money_scan import stray_amounts
 
 SAMPLE_CLIENTS = FIXTURES / "sample_clients.json"
 ECB_2025 = ROOT / "data" / "fx" / "ecb-eurofxref-2025.csv"
@@ -120,7 +121,7 @@ def test_portfolio_page(session: Session, tmp_path: Path) -> None:
     html = (site / "klanten/klant-a-collectie-leie/index.html").read_text(encoding="utf-8")
     assert "Fictieve voorbeeldklant" in html
     assert "€\u00a0617.500" in html  # total indicative value
-    assert "omgerekend, indicatief" in html  # the Jaguar was bought in GBP
+    assert "indicatieve koers van 31 december 2025" in html  # the Jaguar was bought in GBP
     assert '<svg class="lijngrafiek' in html and "<title" in html and "<desc" in html
     assert "<details" in html  # the chart's data table
     assert "Verdeling per merk" in html and "Verdeling per periode" in html
@@ -129,7 +130,8 @@ def test_portfolio_page(session: Session, tmp_path: Path) -> None:
 
     jaguar = next((site / "klanten/klant-a-collectie-leie").glob("1965-jaguar-e-type*/index.html"))
     detail = jaguar.read_text(encoding="utf-8")
-    assert "GBP\u00a082.500" in detail and "omgerekend, indicatief" in detail
+    assert '<span class="money-orig">(£\u00a082.500)</span>' in detail
+    assert 'data-currency="GBP" data-kind="original"' in detail
     assert "Vergelijkbare verkopen" in detail
     assert "← Terug naar Klant A" in detail
     assert "foto--leeg" in detail  # no photo in the repository: the placeholder
@@ -219,3 +221,16 @@ def test_home_opens_with_risers_and_fallers(session: Session, tmp_path: Path) ->
     assert "+€\u00a029.000" in risers and "\u2212€\u00a06.000" in fallers
     assert "austin-healey" not in panel  # sold
     assert "Gewaardeerd in deze periode" in panel and "€\u00a01.104.500" in panel
+
+
+def test_every_amount_goes_through_the_money_helper(session: Session, tmp_path: Path) -> None:
+    import_csv(session, SAMPLE_CSV, "Sample (fictitious)")
+    load_rates(session, ECB_2025)
+    import_clients(session, SAMPLE_CLIENTS)
+    site = _build(session, tmp_path, media_dir=tmp_path / "no_media")
+    for path in site.rglob("index.html"):
+        html = path.read_text(encoding="utf-8")
+        assert stray_amounts(html) == [], path
+        assert html.count('id="fx-rates"') == 1 and 'id="valuta-keuze"' in html, path
+        assert "niet de koers op de verkoopdatum" in html, path
+        assert "valuta.js" in html, path

@@ -418,3 +418,36 @@
   .periodes ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .periodes a { padding: 0.5rem 0.4rem; text-align: center; line-height: 1.25; }
 }
+
+/* ── Valuta (currency selector) and amounts ─────────────── */
+.valuta { display: none; align-items: center; gap: 0.5rem; line-height: 1.2; }
+html.js .valuta { display: inline-flex; }
+.valuta label { font-weight: 600; color: var(--kleur-tekst); }
+.valuta select {
+  min-height: 2.75rem; padding: 0.35rem 2.1rem 0.35rem 0.75rem; font: inherit; font-size: 1rem;
+  font-weight: 600; color: var(--kleur-accent); background-color: var(--kleur-wit);
+  border: 2px solid var(--kleur-lijn-sterk); border-radius: var(--radius); cursor: pointer;
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right 1rem center, right 0.65rem center;
+  background-size: 0.35rem 0.35rem; background-repeat: no-repeat;
+}
+.valuta select:hover { border-color: var(--kleur-accent); }
+.valuta select:focus-visible { outline: 3px solid var(--kleur-focus); outline-offset: 2px; }
+@media (max-width: 30em) {
+  .valuta label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .topbalk-meta { gap: 0.25rem 0.5rem; }
+  .valuta select { padding-left: 0.5rem; }
+}
+html[data-valuta-wacht] .money { visibility: hidden; }
+.money { display: inline-block; }
+.money-orig {
+  display: block; font-family: var(--font-tekst); font-size: max(0.85rem, 15px);
+  font-weight: 400; line-height: 1.35; color: var(--kleur-tekst-zacht); white-space: nowrap;
+}
+.money-orig[hidden] { display: none; }
+.money-main { white-space: nowrap; }
+.bedrag .money, td.bedrag .money { text-align: right; }
+.kpi-getal .money-orig, .getal .money-orig { margin-top: 0.15rem; }
+.voet-koers { font-size: var(--klein); }

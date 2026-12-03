@@ -1,0 +1,555 @@
+{
+ "_comment": "Expected output of Intl.NumberFormat(\"nl-BE\", {style: \"currency\", currency, maximumFractionDigits: 0}) for amounts in minor units. Checked by tests/test_money.py (Python formatter) and tests/js/valuta.test.js (the browser script). Regenerate only from Intl itself.",
+ "format": [
+  {
+   "minor": 0,
+   "currency": "EUR",
+   "text": "€ 0"
+  },
+  {
+   "minor": 1,
+   "currency": "EUR",
+   "text": "€ 0"
+  },
+  {
+   "minor": 49,
+   "currency": "EUR",
+   "text": "€ 0"
+  },
+  {
+   "minor": 50,
+   "currency": "EUR",
+   "text": "€ 1"
+  },
+  {
+   "minor": 149,
+   "currency": "EUR",
+   "text": "€ 1"
+  },
+  {
+   "minor": 150,
+   "currency": "EUR",
+   "text": "€ 2"
+  },
+  {
+   "minor": 250,
+   "currency": "EUR",
+   "text": "€ 3"
+  },
+  {
+   "minor": 123456,
+   "currency": "EUR",
+   "text": "€ 1.235"
+  },
+  {
+   "minor": 8250000,
+   "currency": "EUR",
+   "text": "€ 82.500"
+  },
+  {
+   "minor": 123456700,
+   "currency": "EUR",
+   "text": "€ 1.234.567"
+  },
+  {
+   "minor": 99999950,
+   "currency": "EUR",
+   "text": "€ 1.000.000"
+  },
+  {
+   "minor": -250000,
+   "currency": "EUR",
+   "text": "€ -2.500"
+  },
+  {
+   "minor": -123450,
+   "currency": "EUR",
+   "text": "€ -1.235"
+  },
+  {
+   "minor": 0,
+   "currency": "GBP",
+   "text": "£ 0"
+  },
+  {
+   "minor": 1,
+   "currency": "GBP",
+   "text": "£ 0"
+  },
+  {
+   "minor": 49,
+   "currency": "GBP",
+   "text": "£ 0"
+  },
+  {
+   "minor": 50,
+   "currency": "GBP",
+   "text": "£ 1"
+  },
+  {
+   "minor": 149,
+   "currency": "GBP",
+   "text": "£ 1"
+  },
+  {
+   "minor": 150,
+   "currency": "GBP",
+   "text": "£ 2"
+  },
+  {
+   "minor": 250,
+   "currency": "GBP",
+   "text": "£ 3"
+  },
+  {
+   "minor": 123456,
+   "currency": "GBP",
+   "text": "£ 1.235"
+  },
+  {
+   "minor": 8250000,
+   "currency": "GBP",
+   "text": "£ 82.500"
+  },
+  {
+   "minor": 123456700,
+   "currency": "GBP",
+   "text": "£ 1.234.567"
+  },
+  {
+   "minor": 99999950,
+   "currency": "GBP",
+   "text": "£ 1.000.000"
+  },
+  {
+   "minor": -250000,
+   "currency": "GBP",
+   "text": "£ -2.500"
+  },
+  {
+   "minor": -123450,
+   "currency": "GBP",
+   "text": "£ -1.235"
+  },
+  {
+   "minor": 0,
+   "currency": "USD",
+   "text": "US$ 0"
+  },
+  {
+   "minor": 1,
+   "currency": "USD",
+   "text": "US$ 0"
+  },
+  {
+   "minor": 49,
+   "currency": "USD",
+   "text": "US$ 0"
+  },
+  {
+   "minor": 50,
+   "currency": "USD",
+   "text": "US$ 1"
+  },
+  {
+   "minor": 149,
+   "currency": "USD",
+   "text": "US$ 1"
+  },
+  {
+   "minor": 150,
+   "currency": "USD",
+   "text": "US$ 2"
+  },
+  {
+   "minor": 250,
+   "currency": "USD",
+   "text": "US$ 3"
+  },
+  {
+   "minor": 123456,
+   "currency": "USD",
+   "text": "US$ 1.235"
+  },
+  {
+   "minor": 8250000,
+   "currency": "USD",
+   "text": "US$ 82.500"
+  },
+  {
+   "minor": 123456700,
+   "currency": "USD",
+   "text": "US$ 1.234.567"
+  },
+  {
+   "minor": 99999950,
+   "currency": "USD",
+   "text": "US$ 1.000.000"
+  },
+  {
+   "minor": -250000,
+   "currency": "USD",
+   "text": "US$ -2.500"
+  },
+  {
+   "minor": -123450,
+   "currency": "USD",
+   "text": "US$ -1.235"
+  },
+  {
+   "minor": 0,
+   "currency": "CHF",
+   "text": "CHF 0"
+  },
+  {
+   "minor": 1,
+   "currency": "CHF",
+   "text": "CHF 0"
+  },
+  {
+   "minor": 49,
+   "currency": "CHF",
+   "text": "CHF 0"
+  },
+  {
+   "minor": 50,
+   "currency": "CHF",
+   "text": "CHF 1"
+  },
+  {
+   "minor": 149,
+   "currency": "CHF",
+   "text": "CHF 1"
+  },
+  {
+   "minor": 150,
+   "currency": "CHF",
+   "text": "CHF 2"
+  },
+  {
+   "minor": 250,
+   "currency": "CHF",
+   "text": "CHF 3"
+  },
+  {
+   "minor": 123456,
+   "currency": "CHF",
+   "text": "CHF 1.235"
+  },
+  {
+   "minor": 8250000,
+   "currency": "CHF",
+   "text": "CHF 82.500"
+  },
+  {
+   "minor": 123456700,
+   "currency": "CHF",
+   "text": "CHF 1.234.567"
+  },
+  {
+   "minor": 99999950,
+   "currency": "CHF",
+   "text": "CHF 1.000.000"
+  },
+  {
+   "minor": -250000,
+   "currency": "CHF",
+   "text": "CHF -2.500"
+  },
+  {
+   "minor": -123450,
+   "currency": "CHF",
+   "text": "CHF -1.235"
+  },
+  {
+   "minor": 0,
+   "currency": "JPY",
+   "text": "JP¥ 0"
+  },
+  {
+   "minor": 1,
+   "currency": "JPY",
+   "text": "JP¥ 1"
+  },
+  {
+   "minor": 49,
+   "currency": "JPY",
+   "text": "JP¥ 49"
+  },
+  {
+   "minor": 50,
+   "currency": "JPY",
+   "text": "JP¥ 50"
+  },
+  {
+   "minor": 149,
+   "currency": "JPY",
+   "text": "JP¥ 149"
+  },
+  {
+   "minor": 150,
+   "currency": "JPY",
+   "text": "JP¥ 150"
+  },
+  {
+   "minor": 250,
+   "currency": "JPY",
+   "text": "JP¥ 250"
+  },
+  {
+   "minor": 123456,
+   "currency": "JPY",
+   "text": "JP¥ 123.456"
+  },
+  {
+   "minor": 8250000,
+   "currency": "JPY",
+   "text": "JP¥ 8.250.000"
+  },
+  {
+   "minor": 123456700,
+   "currency": "JPY",
+   "text": "JP¥ 123.456.700"
+  },
+  {
+   "minor": 99999950,
+   "currency": "JPY",
+   "text": "JP¥ 99.999.950"
+  },
+  {
+   "minor": -250000,
+   "currency": "JPY",
+   "text": "JP¥ -250.000"
+  },
+  {
+   "minor": -123450,
+   "currency": "JPY",
+   "text": "JP¥ -123.450"
+  },
+  {
+   "minor": 0,
+   "currency": "SEK",
+   "text": "SEK 0"
+  },
+  {
+   "minor": 1,
+   "currency": "SEK",
+   "text": "SEK 0"
+  },
+  {
+   "minor": 49,
+   "currency": "SEK",
+   "text": "SEK 0"
+  },
+  {
+   "minor": 50,
+   "currency": "SEK",
+   "text": "SEK 1"
+  },
+  {
+   "minor": 149,
+   "currency": "SEK",
+   "text": "SEK 1"
+  },
+  {
+   "minor": 150,
+   "currency": "SEK",
+   "text": "SEK 2"
+  },
+  {
+   "minor": 250,
+   "currency": "SEK",
+   "text": "SEK 3"
+  },
+  {
+   "minor": 123456,
+   "currency": "SEK",
+   "text": "SEK 1.235"
+  },
+  {
+   "minor": 8250000,
+   "currency": "SEK",
+   "text": "SEK 82.500"
+  },
+  {
+   "minor": 123456700,
+   "currency": "SEK",
+   "text": "SEK 1.234.567"
+  },
+  {
+   "minor": 99999950,
+   "currency": "SEK",
+   "text": "SEK 1.000.000"
+  },
+  {
+   "minor": -250000,
+   "currency": "SEK",
+   "text": "SEK -2.500"
+  },
+  {
+   "minor": -123450,
+   "currency": "SEK",
+   "text": "SEK -1.235"
+  },
+  {
+   "minor": 0,
+   "currency": "AUD",
+   "text": "AU$ 0"
+  },
+  {
+   "minor": 1,
+   "currency": "AUD",
+   "text": "AU$ 0"
+  },
+  {
+   "minor": 49,
+   "currency": "AUD",
+   "text": "AU$ 0"
+  },
+  {
+   "minor": 50,
+   "currency": "AUD",
+   "text": "AU$ 1"
+  },
+  {
+   "minor": 149,
+   "currency": "AUD",
+   "text": "AU$ 1"
+  },
+  {
+   "minor": 150,
+   "currency": "AUD",
+   "text": "AU$ 2"
+  },
+  {
+   "minor": 250,
+   "currency": "AUD",
+   "text": "AU$ 3"
+  },
+  {
+   "minor": 123456,
+   "currency": "AUD",
+   "text": "AU$ 1.235"
+  },
+  {
+   "minor": 8250000,
+   "currency": "AUD",
+   "text": "AU$ 82.500"
+  },
+  {
+   "minor": 123456700,
+   "currency": "AUD",
+   "text": "AU$ 1.234.567"
+  },
+  {
+   "minor": 99999950,
+   "currency": "AUD",
+   "text": "AU$ 1.000.000"
+  },
+  {
+   "minor": -250000,
+   "currency": "AUD",
+   "text": "AU$ -2.500"
+  },
+  {
+   "minor": -123450,
+   "currency": "AUD",
+   "text": "AU$ -1.235"
+  }
+ ],
+ "signed": [
+  {
+   "minor": 2000000,
+   "currency": "EUR",
+   "text": "+€ 20.000"
+  },
+  {
+   "minor": -250000,
+   "currency": "EUR",
+   "text": "−€ 2.500"
+  },
+  {
+   "minor": 49,
+   "currency": "EUR",
+   "text": "€ 0"
+  },
+  {
+   "minor": -1221600,
+   "currency": "GBP",
+   "text": "−£ 12.216"
+  }
+ ],
+ "axis": [
+  {
+   "minor": 45000000,
+   "currency": "EUR",
+   "text": "€ 450k"
+  },
+  {
+   "minor": 150000000,
+   "currency": "EUR",
+   "text": "€ 1,5 mln"
+  },
+  {
+   "minor": 200000000,
+   "currency": "EUR",
+   "text": "€ 2 mln"
+  },
+  {
+   "minor": 80000,
+   "currency": "EUR",
+   "text": "€ 800"
+  },
+  {
+   "minor": 39267016,
+   "currency": "GBP",
+   "text": "£ 393k"
+  }
+ ],
+ "rates": {
+  "rates": {
+   "EUR": "1",
+   "GBP": "1.14600046",
+   "USD": "0.85106383",
+   "CHF": "1.07365257"
+  },
+  "exponents": {
+   "EUR": 2,
+   "GBP": 2,
+   "USD": 2,
+   "CHF": 2
+  }
+ },
+ "convert": [
+  {
+   "minor": 42300000,
+   "from": "GBP",
+   "to": "EUR",
+   "expected": 48475819
+  },
+  {
+   "minor": 105000000,
+   "from": "USD",
+   "to": "EUR",
+   "expected": 89361702
+  },
+  {
+   "minor": 7130000,
+   "from": "CHF",
+   "to": "GBP",
+   "expected": 6679878
+  },
+  {
+   "minor": 61750000,
+   "from": "EUR",
+   "to": "GBP",
+   "expected": 53883050
+  },
+  {
+   "minor": 12345,
+   "from": "EUR",
+   "to": "EUR",
+   "expected": 12345
+  }
+ ]
+}
