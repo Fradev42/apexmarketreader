@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from apex_market_reader.enums import NormalisationStatus, ResultStatus
 from apex_market_reader.importer import import_csv, renormalise
-from apex_market_reader.models import RawRecord, VehicleRecord
+from apex_market_reader.models import Observation, RawDocument
 from apex_market_reader.normalise import aliases, parsing
 from tests.conftest import SAMPLE_CSV
 
@@ -18,16 +18,16 @@ def _count(session: Session, model: type) -> int:
 
 
 def _snapshot(session: Session) -> dict[int, dict[str, object]]:
-    rows = session.scalars(select(VehicleRecord)).all()
+    rows = session.scalars(select(Observation)).all()
     skip = {"id", "created_at", "updated_at"}
-    names = [col.name for col in VehicleRecord.__table__.columns if col.name not in skip]
-    return {r.raw_record_id: {name: getattr(r, name) for name in names} for r in rows}
+    names = [col.name for col in Observation.__table__.columns if col.name not in skip]
+    return {r.raw_document_id: {name: getattr(r, name) for name in names} for r in rows}
 
 
 def test_renormalise_rebuilds_same_records(session: Session) -> None:
     import_csv(session, SAMPLE_CSV, SOURCE)
     before = _snapshot(session)
-    raw_before = {r.id: r.payload for r in session.scalars(select(RawRecord))}
+    raw_before = {r.id: r.content for r in session.scalars(select(RawDocument))}
 
     summary = renormalise(session, SOURCE)
 
@@ -37,13 +37,13 @@ def test_renormalise_rebuilds_same_records(session: Session) -> None:
     assert summary.failed == 2
     session.expire_all()
     assert _snapshot(session) == before
-    assert {r.id: r.payload for r in session.scalars(select(RawRecord))} == raw_before
+    assert {r.id: r.content for r in session.scalars(select(RawDocument))} == raw_before
 
 
 def test_renormalise_recreates_deleted_records(session: Session) -> None:
     import_csv(session, SAMPLE_CSV, SOURCE)
     before = _snapshot(session)
-    session.execute(VehicleRecord.__table__.delete())
+    session.execute(Observation.__table__.delete())
     session.commit()
 
     summary = renormalise(session, SOURCE)
@@ -62,7 +62,7 @@ def test_renormalise_applies_improved_parsing(
 
     renormalise(session, SOURCE)
 
-    makes = set(session.scalars(select(VehicleRecord.make)))
+    makes = set(session.scalars(select(Observation.make)))
     assert "Porsche AG (test alias)" in makes
     assert "Porsche" not in makes
 
@@ -77,17 +77,17 @@ def test_renormalise_fixes_previously_failed_rows(
     )
     first = import_csv(session, path, SOURCE)
     assert first.failed == 1
-    assert _count(session, VehicleRecord) == 0
+    assert _count(session, Observation) == 0
 
     # A later parser release learns the word; the stored raw row is re-used as is.
     monkeypatch.setitem(parsing._STATUS_WORDS, "hammered", ResultStatus.SOLD)
     summary = renormalise(session, SOURCE)
 
     assert (summary.created, summary.failed) == (1, 0)
-    rec = session.scalar(select(VehicleRecord))
+    rec = session.scalar(select(Observation))
     assert rec is not None
-    assert rec.result_status is ResultStatus.SOLD
-    raw = session.scalar(select(RawRecord))
+    assert rec.status is ResultStatus.SOLD
+    raw = session.scalar(select(RawDocument))
     assert raw is not None
     assert raw.normalisation_status is NormalisationStatus.OK
     assert raw.normalisation_error is None
@@ -108,7 +108,7 @@ def test_failed_renormalise_keeps_previous_record(
     session.expire_all()
     assert _snapshot(session) == before  # previous normalised versions kept
     eur_raw = session.scalars(
-        select(RawRecord).where(RawRecord.normalisation_status == NormalisationStatus.FAILED)
+        select(RawDocument).where(RawDocument.normalisation_status == NormalisationStatus.FAILED)
     ).all()
     assert len(eur_raw) == 15
 

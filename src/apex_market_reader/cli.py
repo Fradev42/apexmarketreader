@@ -1,4 +1,4 @@
-"""Command line: ``apex-mr import-csv``, ``renormalise`` and ``build-site``."""
+"""Command line: ``apex-mr import-csv``, ``renormalise``, ``seed`` and ``build-site``."""
 
 import argparse
 import sys
@@ -49,12 +49,29 @@ def _cmd_renormalise(args: argparse.Namespace) -> int:
             print(f"error: {exc}", file=sys.stderr)
             return 2
     print(f"Re-normalised source {args.source!r}")
-    print(f"  raw records processed: {summary.processed}")
-    print(f"  normalised created:    {summary.created}")
-    print(f"  normalised updated:    {summary.updated}")
-    print(f"  failed validation:     {summary.failed}")
+    print(f"  raw documents processed: {summary.processed}")
+    print(f"  observations created:    {summary.created}")
+    print(f"  observations updated:    {summary.updated}")
+    print(f"  failed validation:       {summary.failed}")
     _print_failures(summary.failures)
     return 1 if args.strict and summary.failed else 0
+
+
+def _cmd_seed(args: argparse.Namespace) -> int:
+    from apex_market_reader.seed import seed
+
+    engine = make_engine(args.database_url)
+    with make_session_factory(engine)() as session:
+        summary = seed(session)
+    print("Seed (idempotent)")
+    print(
+        f"  sources:        {summary.sources_created} created, {summary.sources_existing} existing"
+    )
+    print(
+        f"  taxonomy nodes: {summary.taxonomy_created} created, "
+        f"{summary.taxonomy_existing} existing"
+    )
+    return 0
 
 
 def _cmd_build_site(args: argparse.Namespace) -> int:
@@ -83,16 +100,19 @@ def build_parser() -> argparse.ArgumentParser:
     imp.add_argument(
         "--source-type",
         choices=[t.value for t in SourceType],
-        default=SourceType.MANUAL.value,
-        help="type for a newly created source (default: manual)",
+        default=SourceType.APEX_INTERNAL.value,
+        help="type for a newly created source (default: apex_internal)",
     )
     imp.add_argument("--strict", action="store_true", help="exit 1 if any row failed")
     imp.set_defaults(func=_cmd_import_csv)
 
-    ren = sub.add_parser("renormalise", help="rebuild normalised records from raw records")
+    ren = sub.add_parser("renormalise", help="rebuild observations from raw documents")
     ren.add_argument("--source", required=True)
     ren.add_argument("--strict", action="store_true", help="exit 1 if any row failed")
     ren.set_defaults(func=_cmd_renormalise)
+
+    sed = sub.add_parser("seed", help="insert placeholder sources and the example taxonomy")
+    sed.set_defaults(func=_cmd_seed)
 
     site = sub.add_parser("build-site", help="render a static status report (preview deploys)")
     site.add_argument("--out", type=Path, default=Path("site"), help="output directory")

@@ -43,7 +43,7 @@ def test_build_site(session: Session, tmp_path: Path) -> None:
     assert "<td>19</td><td>result_price</td><td>about thirty thousand</td>" in html
     assert "https://github.com/example/repo/commit/abcdef1234567" in html
     assert "fictitious" in html
-    assert "<code>vehicle_records</code>" in html
+    assert "<code>observations</code>" in html
     assert "feature/x" in html
     assert (tmp_path / "site" / "_headers").exists()
     theme = (tmp_path / "site" / "apex-thema.css").read_text(encoding="utf-8")

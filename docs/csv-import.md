@@ -4,7 +4,7 @@ This is APEX Market Reader's **own internal format** for loading vehicle results
 or from a spreadsheet. It does not describe any auction house's export format.
 
 ```bash
-uv run apex-mr import-csv path/to/file.csv --source "Source name" [--source-type manual] [--strict]
+uv run apex-mr import-csv path/to/file.csv --source "Source name" [--source-type apex_internal] [--strict]
 ```
 
 ## File rules
@@ -30,7 +30,7 @@ uv run apex-mr import-csv path/to/file.csv --source "Source name" [--source-type
 | Column | Format | Notes |
 |---|---|---|
 | `source_record_id` | text | The source's own id for this record, if any. |
-| `record_type` | `auction_lot` (default) or `listing` | `listing` is reserved for classifieds/dealer data later. |
+| `record_type` | `auction_lot` (default), `listing` or `private_sale` | A listing's price is stored as an asking price. |
 | `auction_house` | text | **Required when `record_type` is `auction_lot`.** |
 | `sale_name` | text | Sale or event name. |
 | `sale_date` | `YYYY-MM-DD` | ISO date only, so `03/04/2025` is never misread. |
@@ -126,13 +126,17 @@ silently mapped to the wrong status.
 
 1. Reads the header. If `make` or `model` is missing, or column names repeat, the whole
    file is rejected and nothing is written.
-2. For each row, computes a SHA-256 hash of the row exactly as read. If the same source
-   already has a raw record with that hash, the row is **skipped as a duplicate**. This
-   makes re-importing a file harmless, and it also skips repeated rows within one file.
-3. Stores the row unchanged in `raw_records` (as JSONB, with its origin `file.csv:row N`).
+2. For each row, computes a SHA-256 hash of the row exactly as read. If a raw document
+   with that hash is already stored (under any source), the row is **skipped as a
+   duplicate**. This makes re-importing a file harmless, and it also skips repeated rows
+   within one file.
+3. Stores the row unchanged in `raw_documents` (as JSONB, with its origin `file.csv:row N`).
    This happens **before** validation, so even rows that fail are kept.
-4. Validates and normalises the row. On success it writes `vehicle_records`. On failure
-   it records the reason on the raw record and adds it to the report. One bad row never
+4. Validates and normalises the row. On success it writes `observations` (see
+   [data-model.md](data-model.md) for how CSV columns map onto it). A row whose
+   `source_record_id` is already known for the source updates that observation instead
+   of adding one; a changed listing price is recorded in `price_changes`. On failure
+   it records the reason on the raw document and adds it to the report. One bad row never
    stops the import.
 5. Prints a summary:
 
@@ -147,7 +151,7 @@ Import of sample_auction_results.csv into source 'Sample (fictitious)'
 
 The exit code is `0`, `2` for a file-level error, or `1` if `--strict` is given and a row failed.
 
-A row that failed stays in `raw_records` with `normalisation_status = 'failed'`. After the
+A row that failed stays in `raw_documents` with `normalisation_status = 'failed'`. After the
 parser is improved, run `apex-mr renormalise --source "..."` to process it again. Fixing
 the CSV and importing it again also works: the corrected row has a different hash, so it
-is stored as a new raw record.
+is stored as a new raw document.

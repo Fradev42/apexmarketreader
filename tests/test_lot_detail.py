@@ -76,7 +76,7 @@ def test_fixture_slugs_are_unique_and_survive_a_fresh_import(session: Session) -
     assert all(SLUG_SAFE.match(s) for s in by_title.values())
 
     # Re-import into an empty database under another source name: new ids, same slugs.
-    for table in ("vehicle_records", "raw_records", "sources"):
+    for table in ("observations", "raw_documents", "sources"):
         session.execute(text(f"DELETE FROM {table}"))
     import_csv(session, SAMPLE_CSV, "Another name (fictitious)")
     second = load_site_data(session)
@@ -90,7 +90,7 @@ def test_fixture_slugs_are_unique_and_survive_a_fresh_import(session: Session) -
 def _pve(price: int | None, low: int | None, high: int | None, **kw: object) -> PriceVsEstimate:
     return price_vs_estimate(
         lot_row(
-            _lot(result_price_minor=price, estimate_low_minor=low, estimate_high_minor=high, **kw)
+            _lot(price_amount_minor=price, estimate_low_minor=low, estimate_high_minor=high, **kw)
         )
     )
 
@@ -128,13 +128,13 @@ def test_price_vs_estimate_positions() -> None:
 
 
 def test_price_vs_estimate_empty_states() -> None:
-    assert _pve(None, None, None, result_status=ResultStatus.NOT_SOLD).state == "nothing"
+    assert _pve(None, None, None, status=ResultStatus.NOT_SOLD).state == "nothing"
     assert _pve(50_00, None, None).state == "no_estimate"
-    withdrawn = _pve(None, 120_00, 145_00, result_status=ResultStatus.WITHDRAWN)
+    withdrawn = _pve(None, 120_00, 145_00, status=ResultStatus.WITHDRAWN)
     assert (withdrawn.state, withdrawn.position) == ("no_price", None)
     assert "withdrawn" in withdrawn.summary
     # A price on a lot that did not sell is not treated as a sale price.
-    assert _pve(90_00, 80_00, 100_00, result_status=ResultStatus.NOT_SOLD).state == "no_price"
+    assert _pve(90_00, 80_00, 100_00, status=ResultStatus.NOT_SOLD).state == "no_price"
 
 
 # --------------------------------------------------------------------------- completeness
@@ -160,14 +160,12 @@ def test_completeness_score() -> None:
     assert full.score == 1.0
 
     withdrawn = lot_completeness(
-        _lot(result_status=ResultStatus.WITHDRAWN, result_price_minor=None, estimate_high_minor=5)
+        _lot(status=ResultStatus.WITHDRAWN, price_amount_minor=None, estimate_high_minor=5)
     )
     assert withdrawn.checks[0].status == NOT_APPLICABLE
     assert (withdrawn.known, withdrawn.applicable) == (1, 5)
 
-    unknown_result = lot_completeness(
-        _lot(result_status=ResultStatus.UNKNOWN, result_price_minor=None)
-    )
+    unknown_result = lot_completeness(_lot(status=ResultStatus.UNKNOWN, price_amount_minor=None))
     assert unknown_result.checks[0].status == MISSING
 
 
@@ -190,8 +188,8 @@ def test_comparables_selection() -> None:
                 id=7,
                 make="Porsche",
                 model="911",
-                result_status=ResultStatus.NOT_SOLD,
-                result_price_minor=None,
+                status=ResultStatus.NOT_SOLD,
+                price_amount_minor=None,
                 model_year=1975,
             )
         ),
@@ -220,7 +218,7 @@ def test_timeline_only_uses_dates_in_the_data() -> None:
     lot = _lot(
         model_year=1966,
         first_registration_year=1967,
-        sale_date=dt.date(2025, 10, 4),
+        event_date=dt.date(2025, 10, 4),
         sale_name="Autumn Sale",
     )
     events = timeline_events(lot, None)

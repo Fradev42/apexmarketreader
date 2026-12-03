@@ -72,9 +72,9 @@ class NormalisationError(ValueError):
 
 
 class NormalisedRecord(BaseModel):
-    """A validated vehicle record, ready to store in ``vehicle_records``.
+    """A validated record from a CSV row, ready to store in ``observations``.
 
-    Build one from a raw row with :func:`normalise_row`. Fields mirror ``VehicleRecord``
+    Build one from a raw row with :func:`normalise_row`. Fields mirror ``Observation``
     columns.
     """
 

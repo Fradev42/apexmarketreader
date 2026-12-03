@@ -158,52 +158,38 @@ party. Without `npm ci` the page falls back to system fonts.
 
 ## Data model
 
+Full description, the mapping from the first schema and the reasons for each choice:
+[docs/data-model.md](docs/data-model.md).
+
 ```text
-sources ──< raw_records ──── vehicle_records (one per raw record)
-   └──────────────────────────────<┘
+sources ──< raw_documents ──── observations >── vehicles >── taxonomy_nodes
+                                 ├──< observation_attributes
+                                 └──< price_changes
+fx_rates, cpi_index (reference tables, empty for now)
 ```
 
-**`sources`**: where data comes from. `name` (unique), `type`
-(`auction_house` | `classifieds` | `dealer` | `manual`), `base_url`, `notes`.
+- **`sources`**: where data comes from, with its type, how it is accessed and when its
+  terms and robots.txt were last checked.
+- **`raw_documents`**: everything received, unchanged (`content` JSONB or `content_text`),
+  with a globally unique SHA-256 `content_hash` and the parser version applied.
+- **`observations`**: one row per auction lot, listing or private sale, sold or not, keyed
+  by its raw document and by `(source_id, lot_or_listing_id)`.
+- **`observation_attributes`**: assessed facts (condition class 1 to 4, originality,
+  restoration) with method, confidence and assessor role.
+- **`vehicles`** and **`taxonomy_nodes`**: the physical car, and make > model >
+  generation > variant > trim with stable keys.
+- **`price_changes`**, **`fx_rates`**, **`cpi_index`**: listing price history, and the
+  reference data for converting prices to all-in EUR and real EUR later.
 
-**`raw_records`**: every incoming row exactly as received. `payload` (JSONB),
-`content_hash` (SHA-256 of the payload, unique per source, used for dedupe), `record_type`,
-`origin` (`file.csv:row N`), `imported_at`, and the outcome of the last normalisation run:
-`normalisation_status` (`pending` | `ok` | `failed`), `normalisation_error` and
-`normalised_at`. Raw rows are never modified or deleted by normalisation.
+Money is `BIGINT` minor units plus a currency. Vocabularies are `VARCHAR` with `CHECK`
+constraints. "Unknown" is explicit. No personal data about sellers, bidders or owners is
+stored.
 
-**`vehicle_records`**: the normalised record, linked to its raw record and source.
+Load the placeholder sources and the example taxonomy (safe to repeat):
 
-| Group | Columns |
-|---|---|
-| Lineage | `record_type` (`auction_lot` / `listing`), `source_id`, `raw_record_id` (unique), `source_record_id`, `created_at`, `updated_at` |
-| Auction context | `auction_house`, `sale_name`, `sale_date`, `sale_city`, `sale_country` (ISO alpha-2), `lot_number`, `lot_url` |
-| Identity | `make`, `model`, `variant`, `body_style`, `model_year`, `first_registration_year`, `chassis_number`, `engine_number` |
-| Mileage | `mileage_value`, `mileage_unit` (`km`/`mi`), `mileage_qualifier` (`indicated`/`believed`/`warranted`/`unknown`) |
-| Price | `currency` (ISO 4217), `estimate_low_minor`, `estimate_high_minor`, `result_status` (`sold`/`not_sold`/`withdrawn`/`sold_after_sale`/`unknown`), `result_price_minor`, `price_includes_premium` (`yes`/`no`/`unknown`), `buyers_premium_rate` (percent), `result_price_eur_minor` and `fx_converted_at` (empty until FX is added) |
-| Condition | `matching_numbers` (`yes`/`no`/`unknown`), `restoration_status` (`original`/`partially_restored`/`fully_restored`/`restomod`/`unknown`), `condition_notes`, `colour_exterior`, `colour_interior`, `steering` (`lhd`/`rhd`/`unknown`), `transmission` (`manual`/`automatic`/`semi_automatic`/`unknown`) |
-| History | `number_of_owners`, `provenance_notes`, `documentation_notes` |
-
-Indexes for price analysis: `(make, model, variant)`, `model_year`, `sale_date` and `source_id`.
-
-### Design choices
-
-- **One `vehicle_records` table, not `auction_lots`.** Auction lots and the classifieds
-  and dealer listings planned for later share almost every field (identity, mileage,
-  condition, price), and comparisons will run across both. `record_type` tells them apart,
-  and auction-only columns are nullable. One table keeps comparable queries simple.
-- **Money is integer minor units plus a currency**, using `BIGINT`, never floats.
-  `result_price_eur_minor` is reserved for a later FX step.
-- **"Unknown" is explicit.** Facts that sources often leave out are nullable, or a
-  vocabulary with an `unknown` value. Nothing is filled in by default.
-- **Vocabularies are `VARCHAR` with `CHECK` constraints**, not native Postgres enums.
-  Adding a value later is a simple constraint change in a migration.
-- **Database constraints back up validation**: estimate low ≤ high, amounts need a
-  currency, a mileage value needs a unit, and percentages and owner counts must be in range.
-- **Raw first, then normalise.** Rows that fail validation are still stored raw and can
-  be fixed by `renormalise` once the parser learns more. If a record that was valid fails
-  after a parser change, its previous normalised version is kept and the failure is
-  reported, so nothing is lost.
+```bash
+uv run apex-mr seed
+```
 
 ## Project layout
 
@@ -212,7 +198,9 @@ src/apex_market_reader/
   config.py          settings (DATABASE_URL, TEST_DATABASE_URL)
   db.py              engine and session helpers
   enums.py           controlled vocabularies
-  models.py          SQLAlchemy models
+  models.py          SQLAlchemy models (see docs/data-model.md)
+  observation_schemas.py  Pydantic ObservationIn / ObservationAttributeIn for connectors
+  seed.py            idempotent placeholder sources and example taxonomy
   normalise/
     aliases.py       make/model alias maps (extend here)
     parsing.py       money, mileage, status, … parsers
@@ -227,4 +215,5 @@ src/apex_market_reader/
 migrations/          Alembic
 tests/               pytest (unit + Postgres integration), fixtures/
 docs/csv-import.md   CSV format
+docs/data-model.md   data model
 ```

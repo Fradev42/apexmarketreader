@@ -1,10 +1,16 @@
 """CSV import and re-normalisation.
 
 Import flow per row:
-  1. hash the row exactly as read; if (source, hash) exists -> skipped as duplicate
-  2. store it in ``raw_records`` (always, even if it later fails validation)
-  3. normalise it; on success upsert ``vehicle_records``, on failure record the reason
-     on the raw record and report it. A bad row never aborts the import.
+  1. hash the row exactly as read; if that hash is already stored (from any source)
+     -> skipped as duplicate
+  2. store it in ``raw_documents`` (always, even if it later fails validation)
+  3. normalise it; on success upsert the ``observations`` row, on failure record the
+     reason on the raw document and report it. A bad row never aborts the import.
+
+An observation is keyed by its raw document and, when the source gives one, by
+(source, lot_or_listing_id). A later sighting of the same lot or listing updates the
+observation (and records a price change for listings); an older one never overwrites
+a newer one.
 """
 
 import csv
@@ -20,14 +26,27 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from apex_market_reader.enums import NormalisationStatus, RecordType, SourceType
-from apex_market_reader.models import RawRecord, Source, VehicleRecord
+from apex_market_reader.enums import (
+    AccessMethod,
+    Channel,
+    NormalisationStatus,
+    PriceType,
+    RecordType,
+    SourceType,
+    TriState,
+)
+from apex_market_reader.models import Observation, PriceChange, RawDocument, Source
 from apex_market_reader.normalise.schemas import (
     CSV_COLUMNS,
     REQUIRED_COLUMNS,
     NormalisationError,
     normalise_row,
 )
+
+# Written to raw_documents.parser_version_applied; bump when normalisation changes so
+# documents parsed by an older version can be found and re-run.
+PARSER_VERSION = "csv-1"
+CSV_CONTENT_TYPE = "text/csv"
 
 
 class ImportFileError(Exception):
@@ -70,11 +89,14 @@ def content_hash(payload: Mapping[str, Any]) -> str:
 
 
 def get_or_create_source(
-    session: Session, name: str, source_type: SourceType = SourceType.MANUAL
+    session: Session,
+    name: str,
+    source_type: SourceType = SourceType.APEX_INTERNAL,
+    access_method: AccessMethod = AccessMethod.MANUAL,
 ) -> Source:
     source = session.scalar(select(Source).where(Source.name == name))
     if source is None:
-        source = Source(name=name, type=source_type)
+        source = Source(name=name, type=source_type, access_method=access_method)
         session.add(source)
         session.flush()
     return source
@@ -121,36 +143,123 @@ def read_csv_rows(path: Path) -> tuple[list[str], Iterator[tuple[int, dict[str, 
     return header, rows()
 
 
-def _apply(record: VehicleRecord, raw: RawRecord, data: dict[str, object]) -> None:
-    for key, value in data.items():
-        setattr(record, key, value)
-    record.source_id = raw.source_id
-    record.raw_record_id = raw.id
+# NormalisedRecord field -> Observation column, where the names differ.
+_RENAMED = {
+    "source_record_id": "lot_or_listing_id",
+    "auction_house": "venue",
+    "sale_date": "event_date",
+    "sale_country": "country",
+    "result_status": "status",
+    "result_price_minor": "price_amount_minor",
+}
+_CHANNEL = {RecordType.AUCTION_LOT: Channel.AUCTION, RecordType.PRIVATE_SALE: Channel.PRIVATE}
 
 
-def _normalise_raw(session: Session, raw: RawRecord) -> tuple[bool, str | None]:
-    """(Re)build the vehicle record for ``raw``. Returns (created, error)."""
+def observation_values(data: dict[str, Any]) -> dict[str, Any]:
+    """Map a normalised CSV record onto observation columns.
+
+    The CSV states whether the price includes the premium as yes/no/unknown; that becomes
+    ``buyer_premium_included`` (true/false/NULL) and, for auction lots, the price type.
+    Listings carry an asking price. The channel of a listing (dealer or private) is not
+    in the CSV, so it stays NULL.
+    """
+    values = {_RENAMED.get(k, k): v for k, v in data.items()}
+    premium = values.pop("price_includes_premium")
+    values["buyer_premium_included"] = (
+        None if premium is TriState.UNKNOWN else (premium is TriState.YES)
+    )
+    record_type = values["record_type"]
+    values["channel"] = _CHANNEL.get(record_type)
+    price_type: PriceType | None = None
+    if values["price_amount_minor"] is not None:
+        if record_type is RecordType.LISTING:
+            price_type = PriceType.ASKING
+        elif record_type is RecordType.PRIVATE_SALE:
+            price_type = PriceType.PRIVATE_REPORTED
+        elif values["buyer_premium_included"] is not None:
+            price_type = (
+                PriceType.HAMMER_INCL_PREMIUM
+                if values["buyer_premium_included"]
+                else PriceType.HAMMER
+            )
+    values["price_type"] = price_type
+    return values
+
+
+def _find_observation(session: Session, raw: RawDocument, lot_id: str | None) -> Observation | None:
+    found = session.scalar(select(Observation).where(Observation.raw_document_id == raw.id))
+    if found is None and lot_id is not None:
+        found = session.scalar(
+            select(Observation).where(
+                Observation.source_id == raw.source_id, Observation.lot_or_listing_id == lot_id
+            )
+        )
+    return found
+
+
+def _normalise_raw(session: Session, raw: RawDocument) -> tuple[bool, str | None]:
+    """(Re)build the observation for ``raw``. Returns (created, error)."""
     now = dt.datetime.now(dt.UTC)
     raw.normalised_at = now
+    raw.parser_version_applied = PARSER_VERSION
     try:
-        if "__malformed__" in raw.payload:
+        content = raw.content or {}
+        if "__malformed__" in content:
             raise NormalisationError("wrong number of columns for the header")
-        normalised = normalise_row(raw.payload)
+        normalised = normalise_row(content)
     except NormalisationError as exc:
         raw.normalisation_status = NormalisationStatus.FAILED
         raw.normalisation_error = str(exc)
         return False, str(exc)
 
-    data = normalised.model_dump()
-    existing = session.scalar(select(VehicleRecord).where(VehicleRecord.raw_record_id == raw.id))
+    values = observation_values(normalised.model_dump())
+    seen = raw.fetched_at or now
+    existing = _find_observation(session, raw, values["lot_or_listing_id"])
     created = existing is None
-    record = existing or VehicleRecord()
-    _apply(record, raw, data)
-    if created:
-        session.add(record)
     raw.record_type = normalised.record_type
     raw.normalisation_status = NormalisationStatus.OK
     raw.normalisation_error = None
+
+    if existing is None:
+        session.add(
+            Observation(
+                **values,
+                source_id=raw.source_id,
+                raw_document_id=raw.id,
+                first_seen_at=seen,
+                last_seen_at=seen,
+            )
+        )
+        return True, None
+
+    obs = existing
+    if obs.raw_document_id != raw.id:
+        # Another sighting of the same lot or listing.
+        current = session.get(RawDocument, obs.raw_document_id)
+        current_seen = current.fetched_at if current is not None else obs.last_seen_at
+        obs.first_seen_at = min(obs.first_seen_at, seen)
+        if seen < current_seen:
+            return False, None  # older than what is stored: keep the newer version
+        old_price = obs.price_amount_minor
+        new_price = values["price_amount_minor"]
+        if (
+            obs.record_type is RecordType.LISTING
+            and old_price is not None
+            and new_price is not None
+            and old_price != new_price
+        ):
+            session.add(
+                PriceChange(
+                    observation_id=obs.id,
+                    changed_at=seen,
+                    old_amount_minor=old_price,
+                    new_amount_minor=new_price,
+                )
+            )
+        obs.raw_document_id = raw.id
+        obs.last_seen_at = max(obs.last_seen_at, seen)
+    for key, value in values.items():
+        setattr(obs, key, value)
     return created, None
 
 
@@ -158,28 +267,29 @@ def import_csv(
     session: Session,
     path: Path,
     source_name: str,
-    source_type: SourceType = SourceType.MANUAL,
+    source_type: SourceType = SourceType.APEX_INTERNAL,
 ) -> ImportSummary:
-    """Import a CSV file. Commits once at the end; each row runs in a savepoint."""
+    """Import a CSV file. Commits once at the end; each row runs in a savepoint.
+
+    A row whose exact content is already stored is a duplicate, whichever source it was
+    imported under: the same evidence is kept once.
+    """
     header, rows = read_csv_rows(path)
     summary = ImportSummary(unknown_columns=[c for c in header if c not in CSV_COLUMNS])
     source = get_or_create_source(session, source_name, source_type)
 
     for row_number, row in rows:
         digest = content_hash(row)
-        exists = session.scalar(
-            select(RawRecord.id).where(
-                RawRecord.source_id == source.id, RawRecord.content_hash == digest
-            )
-        )
+        exists = session.scalar(select(RawDocument.id).where(RawDocument.content_hash == digest))
         if exists is not None:
             summary.duplicates += 1
             continue
 
-        raw = RawRecord(
+        raw = RawDocument(
             source_id=source.id,
             record_type=_record_type_hint(row),
-            payload=row,
+            content=row,
+            content_type=CSV_CONTENT_TYPE,
             content_hash=digest,
             origin=f"{path.name}:row {row_number}",
         )
@@ -208,9 +318,9 @@ def import_csv(
 
 
 def renormalise(session: Session, source_name: str) -> RenormaliseSummary:
-    """Rebuild normalised records for every raw record of a source.
+    """Rebuild observations from every raw document of a source.
 
-    Raw records are only read. A record that now fails validation keeps its previous
+    Raw content is only read. A record that now fails validation keeps its previous
     normalised version (if any) and is reported, so nothing is lost.
     """
     source = session.scalar(select(Source).where(Source.name == source_name))
@@ -219,7 +329,9 @@ def renormalise(session: Session, source_name: str) -> RenormaliseSummary:
 
     summary = RenormaliseSummary()
     raws = session.scalars(
-        select(RawRecord).where(RawRecord.source_id == source.id).order_by(RawRecord.id)
+        select(RawDocument)
+        .where(RawDocument.source_id == source.id)
+        .order_by(RawDocument.fetched_at, RawDocument.id)
     )
     for raw in raws:
         summary.processed += 1

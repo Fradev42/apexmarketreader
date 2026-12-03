@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from apex_market_reader.dashboard import LotRow, format_date, format_money
 from apex_market_reader.enums import RestorationStatus, ResultStatus, TriState
-from apex_market_reader.models import RawRecord, VehicleRecord
+from apex_market_reader.models import Observation, RawDocument
 
 # --------------------------------------------------------------------------- slugs
 
@@ -123,6 +123,7 @@ def price_vs_estimate(row: LotRow) -> PriceVsEstimate:
         why = {
             ResultStatus.NOT_SOLD: "the lot was not sold",
             ResultStatus.WITHDRAWN: "the lot was withdrawn",
+            ResultStatus.FOR_SALE: "it is still for sale",
             ResultStatus.UNKNOWN: "the result is not known",
         }.get(row.result, "no price is stated")
         return make("no_price", None, f"No sale price to compare: {why}.")
@@ -186,17 +187,19 @@ class LotCompleteness:
         return self.known / self.applicable if self.applicable else None
 
 
-def lot_completeness(lot: VehicleRecord) -> LotCompleteness:
+def lot_completeness(lot: Observation) -> LotCompleteness:
     """Which of the key facts the record has. A sale price only applies to sold lots."""
 
     def check(label: str, known: bool, note: str = "") -> FieldCheck:
         return FieldCheck(label, KNOWN if known else MISSING, note)
 
-    sold = lot.result_status in (ResultStatus.SOLD, ResultStatus.SOLD_AFTER_SALE)
-    if lot.result_status in (ResultStatus.NOT_SOLD, ResultStatus.WITHDRAWN):
+    sold = lot.status in (ResultStatus.SOLD, ResultStatus.SOLD_AFTER_SALE)
+    if lot.status in (ResultStatus.NOT_SOLD, ResultStatus.WITHDRAWN):
         price = FieldCheck("Sale price", NOT_APPLICABLE, "the lot did not sell")
+    elif lot.status is ResultStatus.FOR_SALE:
+        price = FieldCheck("Sale price", NOT_APPLICABLE, "still for sale")
     elif sold:
-        price = check("Sale price", lot.result_price_minor is not None)
+        price = check("Sale price", lot.price_amount_minor is not None)
     else:
         price = check("Sale price", False, "the result is not known")
     history = any(
@@ -265,7 +268,7 @@ class TimelineEvent:
     note: str = ""
 
 
-def timeline_events(lot: VehicleRecord, raw: RawRecord | None) -> list[TimelineEvent]:
+def timeline_events(lot: Observation, raw: RawDocument | None) -> list[TimelineEvent]:
     """Only dates that are in the data: model year, first registration, sale, import."""
     events: list[TimelineEvent] = []
     if lot.model_year:
@@ -280,18 +283,18 @@ def timeline_events(lot: VehicleRecord, raw: RawRecord | None) -> list[TimelineE
                 "First registration",
             )
         )
-    if lot.sale_date:
+    if lot.event_date:
         title = {
             ResultStatus.SOLD: "Sold at auction",
             ResultStatus.NOT_SOLD: "Offered at auction, not sold",
             ResultStatus.WITHDRAWN: "Auction (withdrawn before the sale)",
             ResultStatus.SOLD_AFTER_SALE: "Auction (sold afterwards, date not stated)",
-        }.get(lot.result_status, "Auction")
+        }.get(lot.status, "Auction")
         events.append(
-            TimelineEvent(lot.sale_date, format_date(lot.sale_date), title, lot.sale_name or "")
+            TimelineEvent(lot.event_date, format_date(lot.event_date), title, lot.sale_name or "")
         )
-    if raw is not None and raw.imported_at is not None:
-        day = raw.imported_at.date()
+    if raw is not None and raw.fetched_at is not None:
+        day = raw.fetched_at.date()
         events.append(TimelineEvent(day, format_date(day), "Added to APEX Market Reader"))
     return sorted(events, key=lambda e: e.when)
 

@@ -1,8 +1,8 @@
 """Data preparation for the dashboard page (no HTML here).
 
-Everything is derived from ``vehicle_records`` and ``raw_records``; nothing is estimated.
+Everything is derived from ``observations`` and ``raw_documents``; nothing is estimated.
 In particular there is no FX conversion: a price is only expressed in EUR when the lot was
-sold in EUR or a stored conversion (``result_price_eur_minor``) exists.
+sold in EUR or a stored conversion (``price_all_in_eur_minor``) exists.
 """
 
 import datetime as dt
@@ -14,7 +14,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from apex_market_reader.enums import MileageUnit, ResultStatus, TriState
-from apex_market_reader.models import RawRecord, VehicleRecord
+from apex_market_reader.models import Observation, RawDocument
 from apex_market_reader.normalise.parsing import CURRENCY_EXPONENTS
 
 KM_PER_MILE = Decimal("1.609344")
@@ -25,6 +25,7 @@ RESULT_ORDER = (
     ResultStatus.SOLD_AFTER_SALE,
     ResultStatus.NOT_SOLD,
     ResultStatus.WITHDRAWN,
+    ResultStatus.FOR_SALE,
     ResultStatus.UNKNOWN,
 )
 
@@ -54,6 +55,7 @@ LOCALES: dict[str, dict[str, Any]] = {
             ResultStatus.SOLD_AFTER_SALE: "Sold after sale",
             ResultStatus.NOT_SOLD: "Not sold",
             ResultStatus.WITHDRAWN: "Withdrawn",
+            ResultStatus.FOR_SALE: "For sale",
             ResultStatus.UNKNOWN: "Unknown",
         },
     }
@@ -128,32 +130,32 @@ class LotRow:
         return self.result in SOLD_STATUSES
 
 
-def _price_basis(lot: VehicleRecord) -> str | None:
-    if lot.result_price_minor is None:
+def _price_basis(lot: Observation) -> str | None:
+    if lot.price_amount_minor is None:
         return None
-    if lot.price_includes_premium is TriState.YES:
+    if lot.buyer_premium_included is True:
         if lot.buyers_premium_rate is not None:
             rate = format(lot.buyers_premium_rate.normalize(), "f")
             return f"incl. {rate}% premium"
         return "incl. premium"
-    if lot.price_includes_premium is TriState.NO:
+    if lot.buyer_premium_included is False:
         return "hammer price"
     return "premium basis unknown"
 
 
-def lot_row(lot: VehicleRecord) -> LotRow:
+def lot_row(lot: Observation) -> LotRow:
     price_eur: int | None = None
     converted = False
-    if lot.result_price_minor is not None:
+    if lot.price_amount_minor is not None:
         if lot.currency == "EUR":
-            price_eur = lot.result_price_minor
-        elif lot.result_price_eur_minor is not None:
-            price_eur, converted = lot.result_price_eur_minor, True
+            price_eur = lot.price_amount_minor
+        elif lot.price_all_in_eur_minor is not None:
+            price_eur, converted = lot.price_all_in_eur_minor, True
     km: int | None = None
     if lot.mileage_value is not None and lot.mileage_unit is not None:
         factor = KM_PER_MILE if lot.mileage_unit is MileageUnit.MI else Decimal(1)
         km = int(lot.mileage_value * factor)
-    location = ", ".join(p for p in (lot.sale_city, lot.sale_country) if p) or None
+    location = ", ".join(p for p in (lot.sale_city, lot.country) if p) or None
     return LotRow(
         id=lot.id,
         make=lot.make,
@@ -161,12 +163,12 @@ def lot_row(lot: VehicleRecord) -> LotRow:
         variant=lot.variant,
         year=lot.model_year,
         decade=f"{lot.model_year // 10 * 10}s" if lot.model_year else None,
-        auction_house=lot.auction_house,
+        auction_house=lot.venue,
         location=location,
-        sale_date=lot.sale_date,
-        result=lot.result_status,
+        sale_date=lot.event_date,
+        result=lot.status,
         currency=lot.currency,
-        price_minor=lot.result_price_minor,
+        price_minor=lot.price_amount_minor,
         price_basis=_price_basis(lot),
         price_eur_minor=price_eur,
         price_is_converted=converted,
@@ -246,7 +248,7 @@ class Completeness:
         return part / whole if whole else None
 
 
-def completeness(rows: Sequence[LotRow], lots: Sequence[VehicleRecord]) -> Completeness:
+def completeness(rows: Sequence[LotRow], lots: Sequence[Observation]) -> Completeness:
     priced = [r for r in rows if r.is_sold and r.price_minor is not None]
     return Completeness(
         total=len(rows),
@@ -261,8 +263,14 @@ def completeness(rows: Sequence[LotRow], lots: Sequence[VehicleRecord]) -> Compl
 
 
 def result_breakdown(rows: Sequence[LotRow]) -> list[tuple[ResultStatus, int]]:
+    """Count per result, in display order. "For sale" (open listings) only appears when
+    there are any, so an auction-only dataset keeps its familiar breakdown."""
     counts = Counter(r.result for r in rows)
-    return [(status, counts.get(status, 0)) for status in RESULT_ORDER]
+    return [
+        (status, counts.get(status, 0))
+        for status in RESULT_ORDER
+        if status is not ResultStatus.FOR_SALE or counts.get(status)
+    ]
 
 
 # --------------------------------------------------------------------------- price vs estimate
@@ -362,8 +370,8 @@ def _field_for(reason: str, payload: Mapping[str, Any]) -> tuple[str | None, str
     return None, None
 
 
-def row_issues(raw: RawRecord) -> list[RowIssue]:
-    """Split a failed raw record's error into one issue per problem."""
+def row_issues(raw: RawDocument) -> list[RowIssue]:
+    """Split a failed raw document's error into one issue per problem."""
     match = _ORIGIN_ROW.search(raw.origin or "")
     row = int(match.group(1)) if match else None
     issues = []
@@ -371,6 +379,6 @@ def row_issues(raw: RawRecord) -> list[RowIssue]:
         reason = reason.strip()
         if not reason:
             continue
-        column, value = _field_for(reason, raw.payload)
+        column, value = _field_for(reason, raw.content or {})
         issues.append(RowIssue(row=row, field=column, raw_value=value, reason=reason))
     return issues

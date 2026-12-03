@@ -1,6 +1,6 @@
 """Static dashboard for preview deploys (Cloudflare Pages).
 
-Renders a static site at build time from ``vehicle_records`` / ``raw_records`` plus CI
+Renders a static site at build time from ``observations`` / ``raw_documents`` plus CI
 results. Sections, top to bottom: header, key figures, two charts, the lots table (with
 client-side sorting, search and filters in plain embedded JS), data quality, and a
 collapsed technical section. Each lot also gets a page at ``lots/<slug>/`` (see
@@ -61,7 +61,7 @@ from apex_market_reader.lot_detail import (
     price_vs_estimate,
     timeline_events,
 )
-from apex_market_reader.models import Base, RawRecord, Source, VehicleRecord
+from apex_market_reader.models import Base, Observation, RawDocument, Source
 from apex_market_reader.normalise.schemas import CSV_COLUMNS
 
 # (npm package, stylesheet inside it): the same files the theme README imports.
@@ -345,12 +345,14 @@ _RESULT_KIND = {
     ResultStatus.SOLD_AFTER_SALE: "verkocht",
     ResultStatus.NOT_SOLD: "niet",
     ResultStatus.WITHDRAWN: "niet",
+    ResultStatus.FOR_SALE: "onbekend",
     ResultStatus.UNKNOWN: "onbekend",
 }
 
 _NO_PRICE_WHY = {
     ResultStatus.NOT_SOLD: "No price: the lot was not sold",
     ResultStatus.WITHDRAWN: "No price: the lot was withdrawn",
+    ResultStatus.FOR_SALE: "No sale price: still for sale",
     ResultStatus.UNKNOWN: "No price: the result is unknown",
 }
 
@@ -554,9 +556,9 @@ sort; each lot links to its own page.</caption>
 
 def _quality_section(session: Session, comp: Completeness) -> str:
     failed = session.scalars(
-        select(RawRecord)
-        .where(RawRecord.normalisation_status == NormalisationStatus.FAILED)
-        .order_by(RawRecord.id)
+        select(RawDocument)
+        .where(RawDocument.normalisation_status == NormalisationStatus.FAILED)
+        .order_by(RawDocument.id)
     ).all()
     issue_rows = [
         f"<tr><td>{_t(i.row, 'Row number unknown')}</td>"
@@ -607,7 +609,7 @@ read</caption>
     return f"""
 <h3>Rows that could not be read</h3>
 <p>{len(failed)} {noun} of the file could not be read. They are kept unchanged in
-<code>raw_records</code> and are read again by <code>apex-mr renormalise</code> once the
+<code>raw_documents</code> and are read again by <code>apex-mr renormalise</code> once the
 parser improves. Row numbers are line numbers in the CSV file.</p>
 {failed_html}
 <h3 class="tussenkop">Missing values in the imported lots</h3>
@@ -669,7 +671,7 @@ def _technical(info: BuildInfo, counts: dict[str, int]) -> str:
 class SiteData:
     """Everything the pages are rendered from, loaded once per build."""
 
-    lots: list[VehicleRecord]  # in the dashboard's default order
+    lots: list[Observation]  # in the dashboard's default order
     rows: list[LotRow]
     slugs: dict[int, str]  # lot id -> slug
     sources: list[str]
@@ -678,13 +680,13 @@ class SiteData:
 def load_site_data(session: Session) -> SiteData:
     lots = list(
         session.scalars(
-            select(VehicleRecord)
-            .options(selectinload(VehicleRecord.raw_record), selectinload(VehicleRecord.source))
+            select(Observation)
+            .options(selectinload(Observation.raw_document), selectinload(Observation.source))
             .order_by(
-                VehicleRecord.make,
-                VehicleRecord.model,
-                VehicleRecord.model_year,
-                VehicleRecord.id,
+                Observation.make,
+                Observation.model,
+                Observation.model_year,
+                Observation.id,
             )
         )
     )
@@ -693,7 +695,7 @@ def load_site_data(session: Session) -> SiteData:
             (
                 lot.id,
                 lot_slug_base(lot.model_year, lot.make, lot.model, lot.variant),
-                lot.raw_record.content_hash,
+                lot.raw_document.content_hash,
             )
             for lot in lots
         ]
@@ -712,7 +714,7 @@ def _year_title(r: LotRow) -> str:
 
 
 def _lot_page_header(
-    lot: VehicleRecord,
+    lot: Observation,
     row: LotRow,
     neighbours: tuple[LotRow | None, LotRow | None],
     slugs: dict[int, str],
@@ -762,7 +764,7 @@ def _fact(label: str, value: str) -> str:
     return f"<div><dt>{escape(label)}</dt><dd>{value}</dd></div>"
 
 
-def _key_facts(lot: VehicleRecord, row: LotRow) -> str:
+def _key_facts(lot: Observation, row: LotRow) -> str:
     if row.price_minor is not None and row.currency is not None:
         price = escape(format_money(row.price_minor, row.currency))
         price += f'<span class="zacht blok">{escape(row.price_basis or "")}</span>'
@@ -878,7 +880,7 @@ _CHECK_SIGN = {KNOWN: "✓", MISSING: "✗", NOT_APPLICABLE: "—"}
 _CHECK_WORD = {KNOWN: "Known", MISSING: "Missing", NOT_APPLICABLE: "Not applicable"}
 
 
-def _completeness(lot: VehicleRecord) -> str:
+def _completeness(lot: Observation) -> str:
     comp = lot_completeness(lot)
     share = comp.score or 0
     items = "".join(
@@ -895,8 +897,8 @@ def _completeness(lot: VehicleRecord) -> str:
 <ul class="checklijst">{items}</ul>"""
 
 
-def _timeline(lot: VehicleRecord) -> str:
-    events = timeline_events(lot, lot.raw_record)
+def _timeline(lot: Observation) -> str:
+    events = timeline_events(lot, lot.raw_document)
     if not events:
         return '<p class="leeg-blok">No dates in the data.</p>'
     items = "".join(
@@ -1013,7 +1015,7 @@ same make and model</caption><thead><tr><th scope="col">Lot</th><th scope="col">
 _STEERING = {Steering.LHD: "Left-hand drive", Steering.RHD: "Right-hand drive"}
 
 
-def _condition(lot: VehicleRecord) -> str:
+def _condition(lot: Observation) -> str:
     facts = [
         ("Matching numbers", _tristate(lot.matching_numbers)),
         ("Restoration", _words(lot.restoration_status.value)),
@@ -1037,16 +1039,16 @@ def _condition(lot: VehicleRecord) -> str:
     return f'<dl class="feiten">{short}</dl><dl class="feiten feiten--notities">{long}</dl>'
 
 
-def _source_data(lot: VehicleRecord) -> str:
-    raw = lot.raw_record
-    payload = raw.payload or {}
+def _source_data(lot: Observation) -> str:
+    raw = lot.raw_document
+    payload = raw.content or {}
     keys = [k for k in CSV_COLUMNS if k in payload] + sorted(set(payload) - set(CSV_COLUMNS))
     trs = "".join(
         f'<tr><th scope="row"><code>{escape(k)}</code></th>'
         f"<td>{_t(payload[k], 'Empty in the source file')}</td></tr>"
         for k in keys
     )
-    imported = format_date(raw.imported_at.date()) if raw.imported_at else ""
+    imported = format_date(raw.fetched_at.date()) if raw.fetched_at else ""
     return f"""
 <details class="kaart technisch">
 <summary>Source data</summary>
@@ -1497,11 +1499,11 @@ def render_site(
     comp = completeness(rows, data.lots)
     counts = {
         "lots": len(rows),
-        "raw": session.scalar(select(func.count()).select_from(RawRecord)) or 0,
+        "raw": session.scalar(select(func.count()).select_from(RawDocument)) or 0,
         "failed": session.scalar(
             select(func.count())
-            .select_from(RawRecord)
-            .where(RawRecord.normalisation_status == NormalisationStatus.FAILED)
+            .select_from(RawDocument)
+            .where(RawDocument.normalisation_status == NormalisationStatus.FAILED)
         )
         or 0,
     }

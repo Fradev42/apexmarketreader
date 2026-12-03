@@ -38,14 +38,14 @@ from apex_market_reader.enums import (
     TriState,
 )
 from apex_market_reader.importer import import_csv
-from apex_market_reader.models import RawRecord, VehicleRecord
+from apex_market_reader.models import Observation, RawDocument
 from tests.conftest import SAMPLE_CSV
 
 # --------------------------------------------------------------------------- pure helpers
 
 
-def _lot(**overrides: object) -> VehicleRecord:
-    """An unsaved VehicleRecord with every field the dashboard reads."""
+def _lot(**overrides: object) -> Observation:
+    """An unsaved Observation with every field the dashboard reads."""
     values: dict[str, object] = {
         "id": 1,
         "record_type": RecordType.AUCTION_LOT,
@@ -53,15 +53,15 @@ def _lot(**overrides: object) -> VehicleRecord:
         "model": "Dino",
         "variant": None,
         "model_year": 1972,
-        "auction_house": "House (fictitious)",
+        "venue": "House (fictitious)",
         "sale_city": None,
-        "sale_country": None,
-        "sale_date": None,
-        "result_status": ResultStatus.SOLD,
+        "country": None,
+        "event_date": None,
+        "status": ResultStatus.SOLD,
         "currency": "EUR",
-        "result_price_minor": 10_000_00,
-        "result_price_eur_minor": None,
-        "price_includes_premium": TriState.UNKNOWN,
+        "price_amount_minor": 10_000_00,
+        "price_all_in_eur_minor": None,
+        "buyer_premium_included": None,
         "buyers_premium_rate": None,
         "estimate_low_minor": None,
         "estimate_high_minor": None,
@@ -75,10 +75,10 @@ def _lot(**overrides: object) -> VehicleRecord:
         "chassis_number": None,
     }
     values.update(overrides)
-    return VehicleRecord(**values)
+    return Observation(**values)
 
 
-def _rows(*lots: VehicleRecord) -> list[LotRow]:
+def _rows(*lots: Observation) -> list[LotRow]:
     return [lot_row(lot) for lot in lots]
 
 
@@ -93,11 +93,11 @@ def test_format_money_and_date() -> None:
 
 def test_sell_through_excludes_withdrawn_only() -> None:
     rows = _rows(
-        _lot(result_status=ResultStatus.SOLD),
-        _lot(result_status=ResultStatus.SOLD_AFTER_SALE),
-        _lot(result_status=ResultStatus.NOT_SOLD, result_price_minor=None),
-        _lot(result_status=ResultStatus.WITHDRAWN, result_price_minor=None),
-        _lot(result_status=ResultStatus.UNKNOWN, result_price_minor=None),
+        _lot(status=ResultStatus.SOLD),
+        _lot(status=ResultStatus.SOLD_AFTER_SALE),
+        _lot(status=ResultStatus.NOT_SOLD, price_amount_minor=None),
+        _lot(status=ResultStatus.WITHDRAWN, price_amount_minor=None),
+        _lot(status=ResultStatus.UNKNOWN, price_amount_minor=None),
     )
     st = sell_through(rows)
     assert (st.sold, st.offered) == (2, 4)  # unknown counts as offered, not sold
@@ -106,30 +106,30 @@ def test_sell_through_excludes_withdrawn_only() -> None:
 
 
 def test_price_basis_labels() -> None:
-    assert lot_row(_lot(price_includes_premium=TriState.NO)).price_basis == "hammer price"
-    with_rate = _lot(price_includes_premium=TriState.YES, buyers_premium_rate=Decimal("12.50"))
+    assert lot_row(_lot(buyer_premium_included=False)).price_basis == "hammer price"
+    with_rate = _lot(buyer_premium_included=True, buyers_premium_rate=Decimal("12.50"))
     assert lot_row(with_rate).price_basis == "incl. 12.5% premium"
     assert lot_row(_lot()).price_basis == "premium basis unknown"
-    assert lot_row(_lot(result_price_minor=None)).price_basis is None
+    assert lot_row(_lot(price_amount_minor=None)).price_basis is None
 
 
 def test_no_fx_is_invented() -> None:
-    gbp = lot_row(_lot(currency="GBP", result_price_minor=50_000_00))
+    gbp = lot_row(_lot(currency="GBP", price_amount_minor=50_000_00))
     assert gbp.price_eur_minor is None
     assert not gbp.price_is_converted
 
     stored = lot_row(
-        _lot(currency="GBP", result_price_minor=50_000_00, result_price_eur_minor=58_000_00)
+        _lot(currency="GBP", price_amount_minor=50_000_00, price_all_in_eur_minor=58_000_00)
     )
     assert (stored.price_eur_minor, stored.price_is_converted) == (58_000_00, True)
 
 
 def test_price_extremes_use_eur_values_only() -> None:
     rows = _rows(
-        _lot(id=1, currency="GBP", result_price_minor=900_000_00),  # not comparable
-        _lot(id=2, currency="EUR", result_price_minor=100_000_00),
-        _lot(id=3, currency="CHF", result_price_minor=1_00, result_price_eur_minor=2_00),
-        _lot(id=4, result_status=ResultStatus.NOT_SOLD, result_price_minor=None),
+        _lot(id=1, currency="GBP", price_amount_minor=900_000_00),  # not comparable
+        _lot(id=2, currency="EUR", price_amount_minor=100_000_00),
+        _lot(id=3, currency="CHF", price_amount_minor=1_00, price_all_in_eur_minor=2_00),
+        _lot(id=4, status=ResultStatus.NOT_SOLD, price_amount_minor=None),
     )
     ex = price_extremes(rows)
     assert ex.highest is not None and ex.highest.id == 2
@@ -185,7 +185,7 @@ def test_lot_vs_estimate_uses_sale_prices_only() -> None:
     sold = lot_row(_lot(estimate_low_minor=9_000_00, estimate_high_minor=12_000_00))
     assert lot_vs_estimate(sold).category == WITHIN
     for status in (ResultStatus.NOT_SOLD, ResultStatus.WITHDRAWN, ResultStatus.UNKNOWN):
-        row = lot_row(_lot(result_status=status, estimate_low_minor=100_00))
+        row = lot_row(_lot(status=status, estimate_low_minor=100_00))
         assert lot_vs_estimate(row).reason == "no_price"
 
 
@@ -198,7 +198,7 @@ def test_format_signed_pct() -> None:
     assert format_signed_pct(-0.2) == f"0{nbsp}%"
 
 
-def test_fixture_vs_estimate(fixture_rows: tuple[list[LotRow], list[VehicleRecord]]) -> None:
+def test_fixture_vs_estimate(fixture_rows: tuple[list[LotRow], list[Observation]]) -> None:
     rows, _ = fixture_rows
     values = {f"{r.title} {r.year}": lot_vs_estimate(r) for r in rows}
     plotted = {t: v for t, v in values.items() if v.vs_low_pct is not None}
@@ -227,9 +227,9 @@ def test_mileage_km_is_for_sorting_only() -> None:
 
 
 def test_row_issues_link_reason_to_field() -> None:
-    raw = RawRecord(
+    raw = RawDocument(
         origin="file.csv:row 7",
-        payload={"currency": "XYZ", "mileage": "61,000", "make": ""},
+        content={"currency": "XYZ", "mileage": "61,000", "make": ""},
         normalisation_error=(
             "make is required; mileage '61,000' has no unit (km or mi); "
             "unknown currency 'XYZ' (expected an ISO 4217 code such as EUR)"
@@ -247,13 +247,13 @@ def test_row_issues_link_reason_to_field() -> None:
 
 
 @pytest.fixture
-def fixture_rows(session: Session) -> tuple[list[LotRow], list[VehicleRecord]]:
+def fixture_rows(session: Session) -> tuple[list[LotRow], list[Observation]]:
     import_csv(session, SAMPLE_CSV, "Sample (fictitious)")
-    lots = list(session.scalars(select(VehicleRecord).order_by(VehicleRecord.id)))
+    lots = list(session.scalars(select(Observation).order_by(Observation.id)))
     return [lot_row(lot) for lot in lots], lots
 
 
-def test_fixture_kpis(fixture_rows: tuple[list[LotRow], list[VehicleRecord]]) -> None:
+def test_fixture_kpis(fixture_rows: tuple[list[LotRow], list[Observation]]) -> None:
     rows, lots = fixture_rows
     assert len(rows) == 31
 
@@ -276,7 +276,7 @@ def test_fixture_kpis(fixture_rows: tuple[list[LotRow], list[VehicleRecord]]) ->
 
 
 def test_fixture_breakdown(
-    fixture_rows: tuple[list[LotRow], list[VehicleRecord]],
+    fixture_rows: tuple[list[LotRow], list[Observation]],
 ) -> None:
     rows, _ = fixture_rows
     assert result_breakdown(rows) == [
@@ -288,7 +288,7 @@ def test_fixture_breakdown(
     ]
 
 
-def test_fixture_flattening(fixture_rows: tuple[list[LotRow], list[VehicleRecord]]) -> None:
+def test_fixture_flattening(fixture_rows: tuple[list[LotRow], list[Observation]]) -> None:
     rows, _ = fixture_rows
     rs = rows[0]
     assert (rs.make, rs.model, rs.variant) == ("Porsche", "911", "Carrera RS 2.7 Touring")
@@ -310,9 +310,9 @@ def test_fixture_flattening(fixture_rows: tuple[list[LotRow], list[VehicleRecord
 def test_fixture_failed_rows(session: Session) -> None:
     import_csv(session, SAMPLE_CSV, "Sample (fictitious)")
     failed = session.scalars(
-        select(RawRecord)
-        .where(RawRecord.normalisation_status == NormalisationStatus.FAILED)
-        .order_by(RawRecord.id)
+        select(RawDocument)
+        .where(RawDocument.normalisation_status == NormalisationStatus.FAILED)
+        .order_by(RawDocument.id)
     ).all()
     issues = [i for raw in failed for i in row_issues(raw)]
     assert [(i.row, i.field, i.raw_value) for i in issues] == [

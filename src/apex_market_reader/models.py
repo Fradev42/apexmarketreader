@@ -1,12 +1,20 @@
-"""SQLAlchemy ORM models.
+"""SQLAlchemy ORM models. See ``docs/data-model.md`` for the concept behind them.
 
-Three tables:
+* ``sources``                - where data comes from, and on what terms.
+* ``raw_documents``          - every incoming document exactly as received (a CSV row, an API
+                               response, a page), deduplicated by content hash. Never
+                               modified by normalisation, so parsing can be re-run.
+* ``observations``           - one sighting of a car on the market: an auction lot, a
+                               listing or a private sale, as the source reported it. Unsold
+                               and withdrawn ones are kept.
+* ``observation_attributes`` - originality/condition/history facts, each with how it was
+                               obtained and a confidence.
+* ``price_changes``          - asking-price history of listings.
+* ``vehicles``               - one row per physical car; observations are matched to it.
+* ``taxonomy_nodes``         - make > model > generation > variant > trim, with stable keys.
+* ``fx_rates``, ``cpi_index``- reference data for later price normalisation (empty for now).
 
-* ``sources``          - where data comes from (an auction house, a manual file, ...).
-* ``raw_records``      - every incoming row exactly as received (JSONB), deduplicated by
-                         content hash per source. Never modified by normalisation.
-* ``vehicle_records``  - one normalised record per raw record. Holds both auction lots and
-                         (later) classified/dealer listings, distinguished by ``record_type``.
+No personal data of sellers, bidders or owners is stored anywhere.
 """
 
 import datetime as dt
@@ -16,6 +24,7 @@ from typing import Any
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
@@ -24,24 +33,34 @@ from sqlalchemy import (
     Integer,
     MetaData,
     Numeric,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy import Enum as SAEnum
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from apex_market_reader.enums import (
+    AccessMethod,
+    Assessor,
+    AttributeKey,
+    AttributeMethod,
+    Channel,
     MileageQualifier,
     MileageUnit,
     NormalisationStatus,
+    PriceType,
     RecordType,
+    ReserveStatus,
     RestorationStatus,
     ResultStatus,
     SourceType,
     Steering,
+    TaxonomyLevel,
     Transmission,
     TriState,
 )
@@ -80,6 +99,15 @@ def _now_col() -> Mapped[dt.datetime]:
     return mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
+def _updated_col() -> Mapped[dt.datetime]:
+    return mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
+# --------------------------------------------------------------------------- sources & raw
+
+
 class Source(Base):
     __tablename__ = "sources"
 
@@ -87,25 +115,49 @@ class Source(Base):
     name: Mapped[str] = mapped_column(String(200), unique=True)
     type: Mapped[SourceType] = mapped_column(text_enum(SourceType, "source_type"))
     base_url: Mapped[str | None] = mapped_column(Text)
+    access_method: Mapped[AccessMethod] = mapped_column(
+        text_enum(AccessMethod, "access_method"),
+        default=AccessMethod.MANUAL,
+        server_default=AccessMethod.MANUAL.value,
+    )
+    # When someone last read the site's terms / robots.txt; NULL = not checked yet.
+    terms_checked_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    robots_checked_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    licence_notes: Mapped[str | None] = mapped_column(Text)
     notes: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[dt.datetime] = _now_col()
 
-    raw_records: Mapped[list["RawRecord"]] = relationship(back_populates="source")
+    raw_documents: Mapped[list["RawDocument"]] = relationship(back_populates="source")
 
 
-class RawRecord(Base):
-    __tablename__ = "raw_records"
-    __table_args__ = (UniqueConstraint("source_id", "content_hash"),)
+class RawDocument(Base):
+    __tablename__ = "raw_documents"
+    __table_args__ = (
+        CheckConstraint("content IS NOT NULL OR content_text IS NOT NULL", name="has_content"),
+        CheckConstraint("content_hash ~ '^[0-9a-f]{64}$'", name="content_hash_sha256"),
+        CheckConstraint(
+            "http_status IS NULL OR http_status BETWEEN 100 AND 599", name="http_status_range"
+        ),
+        Index("ix_raw_documents_source_id", "source_id"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     source_id: Mapped[int] = mapped_column(ForeignKey("sources.id", ondelete="RESTRICT"))
     record_type: Mapped[RecordType] = mapped_column(text_enum(RecordType, "record_type"))
-    payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
-    # sha256 hex of the canonical JSON of `payload`; dedupe key within a source.
-    content_hash: Mapped[str] = mapped_column(String(64))
-    # Where the row came from, e.g. "sample_auction_results.csv:row 7".
+    url: Mapped[str | None] = mapped_column(Text)
+    fetched_at: Mapped[dt.datetime] = _now_col()
+    http_status: Mapped[int | None] = mapped_column(SmallInteger)
+    content_type: Mapped[str | None] = mapped_column(String(100))
+    # Structured documents (a CSV row, an API response) go in `content`; text bodies
+    # (HTML, plain text) in `content_text`. At least one is set.
+    content: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    content_text: Mapped[str | None] = mapped_column(Text)
+    # sha256 hex of the canonical JSON of `content` (or of `content_text`). Unique: the
+    # same document is stored once, whichever source delivers it first.
+    content_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    # Where the document came from in a file, e.g. "sample_auction_results.csv:row 7".
     origin: Mapped[str | None] = mapped_column(Text)
-    imported_at: Mapped[dt.datetime] = _now_col()
+    parser_version_applied: Mapped[str | None] = mapped_column(String(40))
     normalisation_status: Mapped[NormalisationStatus] = mapped_column(
         text_enum(NormalisationStatus, "normalisation_status"),
         default=NormalisationStatus.PENDING,
@@ -114,12 +166,104 @@ class RawRecord(Base):
     normalisation_error: Mapped[str | None] = mapped_column(Text)
     normalised_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
-    source: Mapped[Source] = relationship(back_populates="raw_records")
-    vehicle_record: Mapped["VehicleRecord | None"] = relationship(back_populates="raw_record")
+    source: Mapped[Source] = relationship(back_populates="raw_documents")
+    observation: Mapped["Observation | None"] = relationship(back_populates="raw_document")
 
 
-class VehicleRecord(Base):
-    __tablename__ = "vehicle_records"
+# --------------------------------------------------------------------------- taxonomy & cars
+
+
+class TaxonomyNode(Base):
+    """One level of make > model > generation > variant > trim.
+
+    ``key`` is the stable identifier (a slug path such as
+    ``porsche/911/g-series/carrera-3-2/coupe``): it is the same in every database, so
+    seeds, links and later imports can refer to it; ``id`` is only a local surrogate.
+    """
+
+    __tablename__ = "taxonomy_nodes"
+    __table_args__ = (
+        CheckConstraint("(level = 'make') = (parent_id IS NULL)", name="make_is_root"),
+        CheckConstraint("key ~ '^[a-z0-9-]+(/[a-z0-9-]+)*$'", name="key_format"),
+        CheckConstraint(
+            "production_start IS NULL OR production_end IS NULL "
+            "OR production_start <= production_end",
+            name="production_order",
+        ),
+        CheckConstraint("units_produced IS NULL OR units_produced >= 0", name="units_non_negative"),
+        UniqueConstraint("parent_id", "name", postgresql_nulls_not_distinct=True),
+        Index("ix_taxonomy_nodes_parent_id", "parent_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    parent_id: Mapped[int | None] = mapped_column(
+        ForeignKey("taxonomy_nodes.id", ondelete="RESTRICT")
+    )
+    level: Mapped[TaxonomyLevel] = mapped_column(text_enum(TaxonomyLevel, "level"))
+    key: Mapped[str] = mapped_column(String(300), unique=True)
+    name: Mapped[str] = mapped_column(String(150))
+    aliases: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), default=list, server_default=text("'{}'::text[]")
+    )
+    production_start: Mapped[int | None] = mapped_column(SmallInteger)  # year
+    production_end: Mapped[int | None] = mapped_column(SmallInteger)  # year
+    units_produced: Mapped[int | None] = mapped_column(Integer)
+    engine: Mapped[str | None] = mapped_column(String(150))  # mainly on trims
+    created_at: Mapped[dt.datetime] = _now_col()
+
+    parent: Mapped["TaxonomyNode | None"] = relationship(remote_side=[id])
+
+
+class Vehicle(Base):
+    """One physical car. Observations of it are linked once they are matched."""
+
+    __tablename__ = "vehicles"
+    __table_args__ = (
+        CheckConstraint(
+            "build_year IS NULL OR build_year BETWEEN 1880 AND 2100", name="build_year_range"
+        ),
+        # Not unique: chassis numbers are only unique within a make (and sometimes not even
+        # that for very early cars), so matching decides, not a constraint.
+        Index("ix_vehicles_chassis_no", "chassis_no"),
+        Index("ix_vehicles_taxonomy_node_id", "taxonomy_node_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chassis_no: Mapped[str | None] = mapped_column(String(100))  # chassis number or VIN
+    engine_no: Mapped[str | None] = mapped_column(String(100))
+    taxonomy_node_id: Mapped[int | None] = mapped_column(
+        ForeignKey("taxonomy_nodes.id", ondelete="RESTRICT")
+    )
+    build_year: Mapped[int | None] = mapped_column(SmallInteger)
+    first_registration_date: Mapped[dt.date | None] = mapped_column(Date)
+    body: Mapped[str | None] = mapped_column(String(100))
+    steering: Mapped[Steering] = mapped_column(
+        text_enum(Steering, "steering"), server_default=Steering.UNKNOWN.value
+    )
+    transmission: Mapped[Transmission] = mapped_column(
+        text_enum(Transmission, "transmission"), server_default=Transmission.UNKNOWN.value
+    )
+    exterior_colour: Mapped[str | None] = mapped_column(String(100))
+    interior_colour: Mapped[str | None] = mapped_column(String(100))
+    original_exterior_colour: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[dt.datetime] = _now_col()
+    updated_at: Mapped[dt.datetime] = _updated_col()
+
+    taxonomy_node: Mapped[TaxonomyNode | None] = relationship()
+    observations: Mapped[list["Observation"]] = relationship(back_populates="vehicle")
+
+
+# --------------------------------------------------------------------------- observations
+
+
+class Observation(Base):
+    """One sighting of a car on the market, as the source reported it.
+
+    The identity columns (make, model, chassis_number, ...) are what *this source* said;
+    the agreed truth about the car lives in ``vehicles`` once the observation is matched.
+    """
+
+    __tablename__ = "observations"
     __table_args__ = (
         CheckConstraint(
             "estimate_low_minor IS NULL OR estimate_high_minor IS NULL "
@@ -128,9 +272,17 @@ class VehicleRecord(Base):
         ),
         CheckConstraint(
             "(estimate_low_minor IS NULL AND estimate_high_minor IS NULL "
-            "AND result_price_minor IS NULL) OR currency IS NOT NULL",
+            "AND price_amount_minor IS NULL) OR currency IS NOT NULL",
             name="money_has_currency",
         ),
+        CheckConstraint(
+            "(price_amount_minor IS NULL OR price_amount_minor >= 0) "
+            "AND (estimate_low_minor IS NULL OR estimate_low_minor >= 0) "
+            "AND (estimate_high_minor IS NULL OR estimate_high_minor >= 0)",
+            name="amounts_non_negative",
+        ),
+        CheckConstraint("currency IS NULL OR currency ~ '^[A-Z]{3}$'", name="currency_iso"),
+        CheckConstraint("country IS NULL OR country ~ '^[A-Z]{2}$'", name="country_iso"),
         CheckConstraint(
             "mileage_value IS NULL OR mileage_unit IS NOT NULL", name="mileage_has_unit"
         ),
@@ -143,32 +295,47 @@ class VehicleRecord(Base):
         CheckConstraint(
             "number_of_owners IS NULL OR number_of_owners >= 0", name="owners_non_negative"
         ),
-        Index("ix_vehicle_records_make_model_variant", "make", "model", "variant"),
-        Index("ix_vehicle_records_model_year", "model_year"),
-        Index("ix_vehicle_records_sale_date", "sale_date"),
-        Index("ix_vehicle_records_source_id", "source_id"),
+        CheckConstraint(
+            "(bid_count IS NULL OR bid_count >= 0)"
+            " AND (watcher_count IS NULL OR watcher_count >= 0)"
+            " AND (view_count IS NULL OR view_count >= 0)"
+            " AND (comment_count IS NULL OR comment_count >= 0)",
+            name="counts_non_negative",
+        ),
+        CheckConstraint("first_seen_at <= last_seen_at", name="seen_order"),
+        UniqueConstraint("source_id", "lot_or_listing_id"),
+        Index("ix_observations_make_model_variant", "make", "model", "variant"),
+        Index("ix_observations_model_year", "model_year"),
+        Index("ix_observations_event_date", "event_date"),
+        Index("ix_observations_source_id", "source_id"),
+        Index("ix_observations_vehicle_id", "vehicle_id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     record_type: Mapped[RecordType] = mapped_column(text_enum(RecordType, "record_type"))
+    channel: Mapped[Channel | None] = mapped_column(text_enum(Channel, "channel"))
 
-    # --- source & lineage -------------------------------------------------------
+    # --- lineage ------------------------------------------------------------------
     source_id: Mapped[int] = mapped_column(ForeignKey("sources.id", ondelete="RESTRICT"))
-    raw_record_id: Mapped[int] = mapped_column(
-        ForeignKey("raw_records.id", ondelete="CASCADE"), unique=True
+    raw_document_id: Mapped[int] = mapped_column(
+        ForeignKey("raw_documents.id", ondelete="CASCADE"), unique=True
     )
-    source_record_id: Mapped[str | None] = mapped_column(String(200))
+    vehicle_id: Mapped[int | None] = mapped_column(ForeignKey("vehicles.id", ondelete="SET NULL"))
+    # The source's own id for the lot or listing; unique within the source.
+    lot_or_listing_id: Mapped[str | None] = mapped_column(String(200))
+    first_seen_at: Mapped[dt.datetime] = _now_col()
+    last_seen_at: Mapped[dt.datetime] = _now_col()
 
-    # --- auction context (null for listings) --------------------------------------
-    auction_house: Mapped[str | None] = mapped_column(String(200))
+    # --- where and when -----------------------------------------------------------
+    venue: Mapped[str | None] = mapped_column(String(200))  # auction house, dealer, platform
     sale_name: Mapped[str | None] = mapped_column(String(300))
-    sale_date: Mapped[dt.date | None] = mapped_column(Date)
+    event_date: Mapped[dt.date | None] = mapped_column(Date)
     sale_city: Mapped[str | None] = mapped_column(String(120))
-    sale_country: Mapped[str | None] = mapped_column(String(2))  # ISO 3166-1 alpha-2
+    country: Mapped[str | None] = mapped_column(String(2))  # ISO 3166-1 alpha-2
     lot_number: Mapped[str | None] = mapped_column(String(40))
     lot_url: Mapped[str | None] = mapped_column(Text)
 
-    # --- vehicle identity ---------------------------------------------------------
+    # --- the car as reported ------------------------------------------------------
     make: Mapped[str] = mapped_column(String(100))
     model: Mapped[str] = mapped_column(String(150))
     variant: Mapped[str | None] = mapped_column(String(200))
@@ -185,24 +352,33 @@ class VehicleRecord(Base):
         text_enum(MileageQualifier, "mileage_qualifier"),
         server_default=MileageQualifier.UNKNOWN.value,
     )
+    mileage_tmu: Mapped[bool | None] = mapped_column(Boolean)  # "true mileage unknown"
 
-    # --- price (integer minor units + ISO 4217) -------------------------------------
+    # --- price (integer minor units + ISO 4217) -----------------------------------
+    status: Mapped[ResultStatus] = mapped_column(
+        text_enum(ResultStatus, "status"), server_default=ResultStatus.UNKNOWN.value
+    )
     currency: Mapped[str | None] = mapped_column(String(3))
     estimate_low_minor: Mapped[int | None] = mapped_column(BigInteger)
     estimate_high_minor: Mapped[int | None] = mapped_column(BigInteger)
-    result_status: Mapped[ResultStatus] = mapped_column(
-        text_enum(ResultStatus, "result_status"), server_default=ResultStatus.UNKNOWN.value
-    )
-    result_price_minor: Mapped[int | None] = mapped_column(BigInteger)
-    price_includes_premium: Mapped[TriState] = mapped_column(
-        text_enum(TriState, "price_includes_premium"), server_default=TriState.UNKNOWN.value
-    )
+    price_amount_minor: Mapped[int | None] = mapped_column(BigInteger)
+    price_type: Mapped[PriceType | None] = mapped_column(text_enum(PriceType, "price_type"))
+    buyer_premium_included: Mapped[bool | None] = mapped_column(Boolean)  # NULL = not stated
     buyers_premium_rate: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))  # percent
-    # Filled by a later FX step; null until then.
-    result_price_eur_minor: Mapped[int | None] = mapped_column(BigInteger)
-    fx_converted_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    reserve_status: Mapped[ReserveStatus | None] = mapped_column(
+        text_enum(ReserveStatus, "reserve_status")
+    )
+    bid_count: Mapped[int | None] = mapped_column(Integer)
+    watcher_count: Mapped[int | None] = mapped_column(Integer)
+    view_count: Mapped[int | None] = mapped_column(Integer)
+    comment_count: Mapped[int | None] = mapped_column(Integer)
+    # Filled by a later normalisation step (FX at the sale date, Belgian CPI); NULL until then.
+    price_all_in_eur_minor: Mapped[int | None] = mapped_column(BigInteger)
+    price_real_eur_minor: Mapped[int | None] = mapped_column(BigInteger)
+    price_normalised_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
-    # --- condition & originality ----------------------------------------------------
+    # --- condition & history as structured CSV fields -----------------------------
+    # Facts from other sources and methods go in observation_attributes.
     matching_numbers: Mapped[TriState] = mapped_column(
         text_enum(TriState, "matching_numbers"), server_default=TriState.UNKNOWN.value
     )
@@ -219,16 +395,95 @@ class VehicleRecord(Base):
     transmission: Mapped[Transmission] = mapped_column(
         text_enum(Transmission, "transmission"), server_default=Transmission.UNKNOWN.value
     )
-
-    # --- history --------------------------------------------------------------------
     number_of_owners: Mapped[int | None] = mapped_column(Integer)
     provenance_notes: Mapped[str | None] = mapped_column(Text)
     documentation_notes: Mapped[str | None] = mapped_column(Text)
 
     created_at: Mapped[dt.datetime] = _now_col()
-    updated_at: Mapped[dt.datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
-    )
+    updated_at: Mapped[dt.datetime] = _updated_col()
 
     source: Mapped[Source] = relationship()
-    raw_record: Mapped[RawRecord] = relationship(back_populates="vehicle_record")
+    raw_document: Mapped[RawDocument] = relationship(back_populates="observation")
+    vehicle: Mapped[Vehicle | None] = relationship(back_populates="observations")
+    attributes: Mapped[list["ObservationAttribute"]] = relationship(
+        back_populates="observation", cascade="all, delete-orphan"
+    )
+    price_changes: Mapped[list["PriceChange"]] = relationship(
+        back_populates="observation", cascade="all, delete-orphan"
+    )
+
+
+class ObservationAttribute(Base):
+    """One fact about the observed car, with how it was obtained and how sure we are."""
+
+    __tablename__ = "observation_attributes"
+    __table_args__ = (
+        CheckConstraint("confidence >= 0 AND confidence <= 1", name="confidence_range"),
+        UniqueConstraint("observation_id", "key", "method"),
+        Index("ix_observation_attributes_key", "key"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    observation_id: Mapped[int] = mapped_column(ForeignKey("observations.id", ondelete="CASCADE"))
+    key: Mapped[AttributeKey] = mapped_column(text_enum(AttributeKey, "key"))
+    value: Mapped[Any] = mapped_column(JSONB)  # bool, int or str depending on the key
+    method: Mapped[AttributeMethod] = mapped_column(text_enum(AttributeMethod, "method"))
+    confidence: Mapped[Decimal] = mapped_column(Numeric(4, 3))
+    assessor: Mapped[Assessor | None] = mapped_column(text_enum(Assessor, "assessor"))
+    created_at: Mapped[dt.datetime] = _now_col()
+
+    observation: Mapped[Observation] = relationship(back_populates="attributes")
+
+
+class PriceChange(Base):
+    """A change of a listing's asking price, as seen between two fetches."""
+
+    __tablename__ = "price_changes"
+    __table_args__ = (
+        CheckConstraint(
+            "old_amount_minor >= 0 AND new_amount_minor >= 0", name="amounts_non_negative"
+        ),
+        CheckConstraint("old_amount_minor <> new_amount_minor", name="is_a_change"),
+        UniqueConstraint("observation_id", "changed_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    observation_id: Mapped[int] = mapped_column(ForeignKey("observations.id", ondelete="CASCADE"))
+    changed_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    old_amount_minor: Mapped[int] = mapped_column(BigInteger)  # in the observation's currency
+    new_amount_minor: Mapped[int] = mapped_column(BigInteger)
+
+    observation: Mapped[Observation] = relationship(back_populates="price_changes")
+
+
+# --------------------------------------------------------------------------- reference data
+
+
+class FxRate(Base):
+    """EUR value of one unit of ``currency`` on ``date`` (e.g. USD on a day -> 0.92)."""
+
+    __tablename__ = "fx_rates"
+    __table_args__ = (
+        CheckConstraint("eur_rate > 0", name="rate_positive"),
+        CheckConstraint("currency ~ '^[A-Z]{3}$'", name="currency_iso"),
+    )
+
+    date: Mapped[dt.date] = mapped_column(Date, primary_key=True)
+    currency: Mapped[str] = mapped_column(String(3), primary_key=True)
+    eur_rate: Mapped[Decimal] = mapped_column(Numeric(18, 8))
+
+
+class CpiIndex(Base):
+    """Consumer price index value for a country and month, against a stated base."""
+
+    __tablename__ = "cpi_index"
+    __table_args__ = (
+        CheckConstraint("value > 0", name="value_positive"),
+        CheckConstraint("country ~ '^[A-Z]{2}$'", name="country_iso"),
+        CheckConstraint("EXTRACT(DAY FROM period) = 1", name="period_is_month"),
+    )
+
+    country: Mapped[str] = mapped_column(String(2), primary_key=True)
+    period: Mapped[dt.date] = mapped_column(Date, primary_key=True)  # first day of the month
+    base: Mapped[str] = mapped_column(String(40), primary_key=True)  # e.g. "2013=100"
+    value: Mapped[Decimal] = mapped_column(Numeric(10, 4))

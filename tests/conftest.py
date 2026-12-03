@@ -34,8 +34,10 @@ def test_database_url() -> str:
 def engine(test_database_url: str) -> Iterator[Engine]:
     eng = create_engine(test_database_url)
     with eng.begin() as conn:
-        Base.metadata.drop_all(conn)
-        conn.execute(text("DROP TABLE IF EXISTS alembic_version"))
+        # Drop every table in the schema, including ones from older revisions.
+        names = conn.scalars(text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'"))
+        for name in names.all():
+            conn.execute(text(f'DROP TABLE IF EXISTS "{name}" CASCADE'))
     cfg = Config(str(ROOT / "alembic.ini"))
     cfg.attributes["database_url"] = test_database_url
     command.upgrade(cfg, "head")
