@@ -460,7 +460,11 @@ class PriceChange(Base):
 
 
 class FxRate(Base):
-    """EUR value of one unit of ``currency`` on ``date`` (e.g. USD on a day -> 0.92)."""
+    """EUR value of one unit of ``currency`` on ``date`` (e.g. USD on a day -> 0.92).
+
+    ``source`` names where the rate was published (e.g. the ECB reference rates), so
+    every converted price can say which rate it used.
+    """
 
     __tablename__ = "fx_rates"
     __table_args__ = (
@@ -471,6 +475,7 @@ class FxRate(Base):
     date: Mapped[dt.date] = mapped_column(Date, primary_key=True)
     currency: Mapped[str] = mapped_column(String(3), primary_key=True)
     eur_rate: Mapped[Decimal] = mapped_column(Numeric(18, 8))
+    source: Mapped[str] = mapped_column(String(200))
 
 
 class CpiIndex(Base):

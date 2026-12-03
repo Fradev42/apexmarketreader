@@ -1,8 +1,9 @@
 """Data preparation for the dashboard page (no HTML here).
 
-Everything is derived from ``observations`` and ``raw_documents``; nothing is estimated.
-In particular there is no FX conversion: a price is only expressed in EUR when the lot was
-sold in EUR or a stored conversion (``price_all_in_eur_minor``) exists.
+Everything is derived from ``observations``, ``raw_documents`` and ``fx_rates``; nothing
+is estimated. A price is expressed in EUR when the lot was sold in EUR, a stored conversion
+(``price_all_in_eur_minor``) exists, or a published exchange rate for the sale date is
+stored (see :mod:`apex_market_reader.fx`). Otherwise it stays in its own currency.
 """
 
 import datetime as dt
@@ -14,6 +15,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from apex_market_reader.enums import MileageUnit, ResultStatus, TriState
+from apex_market_reader.fx import FxQuote, FxTable, to_eur_minor
 from apex_market_reader.models import Observation, RawDocument
 from apex_market_reader.normalise.parsing import CURRENCY_EXPONENTS
 
@@ -110,8 +112,9 @@ class LotRow:
     currency: str | None
     price_minor: int | None
     price_basis: str | None  # "incl. 15% premium" / "hammer price" / "premium basis unknown"
-    price_eur_minor: int | None  # native EUR, or a stored conversion; never computed here
+    price_eur_minor: int | None  # native EUR, a stored conversion, or converted at fx_rate
     price_is_converted: bool
+    fx: FxQuote | None  # the rate used, when the price was converted here
     estimate_low_minor: int | None
     estimate_high_minor: int | None
     mileage_value: int | None
@@ -143,14 +146,22 @@ def _price_basis(lot: Observation) -> str | None:
     return "premium basis unknown"
 
 
-def lot_row(lot: Observation) -> LotRow:
+def lot_row(lot: Observation, fx: FxTable | None = None) -> LotRow:
+    """Flatten a lot. With ``fx``, a price in another currency gets its EUR equivalent at
+    the stored rate of the sale date (or the last rate before it)."""
     price_eur: int | None = None
     converted = False
-    if lot.price_amount_minor is not None:
+    quote: FxQuote | None = None
+    if lot.price_amount_minor is not None and lot.currency is not None:
         if lot.currency == "EUR":
             price_eur = lot.price_amount_minor
         elif lot.price_all_in_eur_minor is not None:
             price_eur, converted = lot.price_all_in_eur_minor, True
+        elif fx is not None:
+            quote = fx.quote(lot.currency, lot.event_date)
+            if quote is not None:
+                price_eur = to_eur_minor(lot.price_amount_minor, lot.currency, quote.eur_rate)
+                converted = True
     km: int | None = None
     if lot.mileage_value is not None and lot.mileage_unit is not None:
         factor = KM_PER_MILE if lot.mileage_unit is MileageUnit.MI else Decimal(1)
@@ -172,6 +183,7 @@ def lot_row(lot: Observation) -> LotRow:
         price_basis=_price_basis(lot),
         price_eur_minor=price_eur,
         price_is_converted=converted,
+        fx=quote,
         estimate_low_minor=lot.estimate_low_minor,
         estimate_high_minor=lot.estimate_high_minor,
         mileage_value=lot.mileage_value,
@@ -212,10 +224,12 @@ class PriceExtremes:
     lowest: LotRow | None
     compared: int  # sold lots with a EUR value
     sold_with_price: int  # all sold lots with a price, any currency
+    total_eur_minor: int = 0  # sum of the EUR values of the compared lots
 
 
 def price_extremes(rows: Sequence[LotRow]) -> PriceExtremes:
-    """Highest and lowest sale, compared in EUR only (native or stored conversion)."""
+    """Highest and lowest sale and the total, in EUR (native, stored conversion or
+    converted at a stored rate). Lots without a EUR value are counted, not ranked."""
     sold = [r for r in rows if r.is_sold and r.price_minor is not None]
     comparable = [r for r in sold if r.price_eur_minor is not None]
     if not comparable:
@@ -229,6 +243,7 @@ def price_extremes(rows: Sequence[LotRow]) -> PriceExtremes:
         lowest=min(comparable, key=eur),
         compared=len(comparable),
         sold_with_price=len(sold),
+        total_eur_minor=sum(eur(r) for r in comparable),
     )
 
 
@@ -321,6 +336,24 @@ def lot_vs_estimate(row: LotRow) -> VsEstimate:
     """:func:`vs_estimate` for a lot; only sold lots have a sale price."""
     price = row.price_minor if row.is_sold else None
     return vs_estimate(price, row.estimate_low_minor, row.estimate_high_minor)
+
+
+@dataclass(frozen=True)
+class AboveEstimate:
+    above: int
+    compared: int  # sold lots whose category is known
+
+    @property
+    def share(self) -> float | None:
+        return self.above / self.compared if self.compared else None
+
+
+def share_above_estimate(rows: Sequence[LotRow]) -> AboveEstimate:
+    """Sold lots priced above their high estimate, out of the sold lots whose position
+    against the estimate is known (same currency as the estimate, so no FX)."""
+    categories = [lot_vs_estimate(r).category for r in rows if r.is_sold]
+    known = [c for c in categories if c is not None]
+    return AboveEstimate(above=known.count(ABOVE), compared=len(known))
 
 
 def format_signed_pct(pct: float) -> str:

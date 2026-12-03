@@ -54,11 +54,17 @@ uv run apex-mr import-csv tests/fixtures/sample_auction_results.csv --source "Sa
 uv run apex-mr renormalise --source "Sample (fictitious)"
 ```
 
+```bash
+uv run apex-mr load-fx data/fx/ecb-eurofxref-2025.csv
+```
+
 The import prints how many rows were imported, skipped as duplicates and failed
 validation (with row number and reason). Running it again with the same file adds nothing.
 `renormalise` rebuilds the normalised records from the stored raw rows. Run it after
 improving the parsers or the alias lists. The CSV format is described in
-[docs/csv-import.md](docs/csv-import.md).
+[docs/csv-import.md](docs/csv-import.md). `load-fx` stores ECB euro reference rates
+(`data/fx/`, a 2025 extract) so the dashboard can show every price in EUR as well as in
+its original currency.
 
 The fixture `tests/fixtures/sample_auction_results.csv` is **fictitious test data**:
 the auction houses, sales, chassis numbers and prices are all invented. Two of its rows

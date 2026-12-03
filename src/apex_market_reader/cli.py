@@ -1,4 +1,5 @@
-"""Command line: ``apex-mr import-csv``, ``renormalise``, ``seed`` and ``build-site``."""
+"""Command line: ``apex-mr import-csv``, ``renormalise``, ``seed``, ``load-fx`` and
+``build-site``."""
 
 import argparse
 import sys
@@ -74,6 +75,20 @@ def _cmd_seed(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_load_fx(args: argparse.Namespace) -> int:
+    from apex_market_reader.fx import ECB_SOURCE, FxFileError, load_rates
+
+    engine = make_engine(args.database_url)
+    with make_session_factory(engine)() as session:
+        try:
+            n = load_rates(session, args.path, args.source or ECB_SOURCE)
+        except FxFileError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+    print(f"Loaded {n} exchange rates from {args.path.name} ({args.source or ECB_SOURCE})")
+    return 0
+
+
 def _cmd_build_site(args: argparse.Namespace) -> int:
     from apex_market_reader.site import BuildInfo, build_site
 
@@ -113,6 +128,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     sed = sub.add_parser("seed", help="insert placeholder sources and the example taxonomy")
     sed.set_defaults(func=_cmd_seed)
+
+    fx = sub.add_parser("load-fx", help="load ECB reference rates (see data/fx/)")
+    fx.add_argument("path", type=Path)
+    fx.add_argument("--source", default=None, help="name stored with each rate")
+    fx.set_defaults(func=_cmd_load_fx)
 
     site = sub.add_parser("build-site", help="render a static status report (preview deploys)")
     site.add_argument("--out", type=Path, default=Path("site"), help="output directory")

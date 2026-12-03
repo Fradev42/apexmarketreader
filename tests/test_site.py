@@ -173,18 +173,36 @@ def test_dashboard_dot_plot_and_table(session: Session, tmp_path: Path) -> None:
     html = (site / "index.html").read_text(encoding="utf-8")
     assert "Sale price per lot" not in html  # the old per-currency bar chart is gone
     assert html.count('<li class="stiprij') == 25
-    # Three sales fall beyond the +-30 % axis and get an arrow instead of a dot.
-    assert html.count('<span class="stip-punt"') == 22
-    assert html.count('<span class="stip-pijl') == 3
-    assert 'class="stip-punt" style="left:100.00%"' in html  # exactly +30 %: still a dot
+    # The axis fits the data (-50 % to +100 %): every sale is a real dot, no arrows.
+    assert html.count('<span class="stip-punt"') == 25
+    assert "stip-pijl" not in html
+    assert [t for t in re.findall(r'class="stip-tick"[^>]*>([^<]+)<', html)] == [
+        "\u221250\u00a0%",
+        "0\u00a0%",
+        "+50\u00a0%",
+        "+100\u00a0%",
+    ]
     for category in ("below", "within", "above", "onbekend"):
         assert f'<li class="stiprij stiprij--{category}"' in html
-    assert "Grey band = estimate range" in html
+    # Grouped, so the category is said in words: above, within, below, then no high estimate.
+    groups = re.findall(r'<h4 class="stipgroep-kop">.*?</span>([^<]+?) <span', html)
+    assert groups == [
+        "Above the high estimate",
+        "Within the estimate",
+        "Below the low estimate",
+        "No high estimate stated",
+    ]
+    assert "Estimate range" in html  # legend
     assert "Not shown: 5 lots without a sale price and 1 without a low estimate." in html
-    # Highest first: the Defender (+97 %) leads, the M1 (-33 %) closes.
+    # Highest first within each group: the Defender (+97 %) leads, the M1 (-33 %) closes
+    # the below group; the Toyota (no high estimate) is last.
     names = re.findall(r'<span class="stip-naam">([^<]+)</span>', html)
     assert names[0] == "Land Rover Defender \u00b7 2015"
-    assert names[-1] == "BMW M1 \u00b7 1980"
+    assert names[-2:] == ["BMW M1 \u00b7 1980", "Toyota 2000GT \u00b7 1968"]
+    # +23 % within and +22 % above sit in different, labelled groups.
+    within = html.index("Within the estimate")
+    assert html.index("Volkswagen Beetle \u00b7 1967") > within
+    assert html.index("Mercedes-Benz 280 SL \u00b7 1970") < within
     assert (
         "1973 Porsche 911 Carrera RS 2.7 Touring: sold for EUR 621,000; estimate EUR 550,000"
         in html
@@ -193,30 +211,32 @@ def test_dashboard_dot_plot_and_table(session: Session, tmp_path: Path) -> None:
     head = re.search(r"<thead>(.*?)</thead>", html, re.S)
     assert head is not None
     labels = re.findall(r'<button type="button" class="sorteer"[^>]*>([^<]+)<', head.group(1))
-    assert labels == ["Lot", "Price", "Estimate", "vs est.", "Result", "Sale"]
+    assert labels == ["Lot", "Price", "EUR", "Estimate", "vs est.", "Result", "Sale"]
     assert 'data-label="vs est." data-sort="12.909091"' in html  # the RS, sortable
-    assert "EUR 550,000\u2013650,000" in html
+    assert "EUR 550,000\u2013<wbr>650,000" in html
     assert "No price: the lot was withdrawn" in html  # dash tooltip in vs est.
     assert "Fully restored" not in html  # restoration now lives on the lot pages
 
 
-def test_chart_clamps_values_beyond_the_axis(session: Session, tmp_path: Path) -> None:
+def test_chart_axis_fits_the_data(session: Session, tmp_path: Path) -> None:
     path = tmp_path / "x.csv"
     path.write_text(
         "auction_house,make,model,model_year,currency,estimate_low,estimate_high,"
         "result_status,result_price\n"
-        "H (fictitious),Alpha,One,1970,EUR,100,120,sold,150\n"
-        "H (fictitious),Beta,Two,1971,EUR,100,120,sold,60\n"
+        "H (fictitious),Alpha,One,1970,EUR,100,120,sold,250\n"
+        "H (fictitious),Beta,Two,1971,EUR,100,120,sold,30\n"
         "H (fictitious),Gamma,Three,1972,EUR,,120,sold,100\n",
         encoding="utf-8",
     )
     import_csv(session, path, "Edge cases (fictitious)")
     index, _ = build_site(session, tmp_path / "site", BuildInfo(), tmp_path / "none")
     html = index.read_text(encoding="utf-8")
-    assert 'stip-pijl--rechts" style="left:100.00%">\u25b8</span>' in html
-    assert '<span class="stip-waarde">+50\u00a0%</span>' in html  # real value in the label
-    assert 'stip-pijl--links" style="left:0.00%">\u25c2</span>' in html
-    assert '<span class="stip-waarde">\u221240\u00a0%</span>' in html
+    # +150 % and -70 % widen the axis to -100 % ... +200 %, in steps of 100.
+    ticks = re.findall(r'class="stip-tick"[^>]*>([^<]+)<', html)
+    assert ticks == ["\u2212100\u00a0%", "0\u00a0%", "+100\u00a0%", "+200\u00a0%"]
+    assert 'class="stip-punt" style="left:83.33%"' in html  # +150 %
+    assert 'class="stip-punt" style="left:10.00%"' in html  # -70 %
+    assert '<span class="stip-waarde">+150\u00a0%</span>' in html
     assert "stiprij--above" in html and "stiprij--below" in html
     assert "Not shown: 1 without a low estimate." in html  # the high-only estimate
     assert "No low estimate stated, so the price cannot be compared" in html

@@ -12,7 +12,7 @@ sources ──< raw_documents ──── observations >── vehicles >──
                                        │  └──< price_changes
                                        └─────< observation_attributes
 
-fx_rates, cpi_index   reference tables (empty for now)
+fx_rates, cpi_index   reference tables (fx_rates: ECB rates via load-fx; cpi_index empty)
 ```
 
 ## Principles
@@ -174,11 +174,18 @@ For each `observation_id` (CASCADE), it records `changed_at`, `old_amount_minor`
 
 ### `fx_rates` and `cpi_index`
 
-Both tables are empty. They are reference tables for the later price normalisation.
+Reference tables for price normalisation. `cpi_index` is still empty.
 
 - **`fx_rates`**
-  - Columns `(date, currency)` (the primary key) and `eur_rate`.
+  - Columns `(date, currency)` (the primary key), `eur_rate` and `source` (migration 0003).
   - `eur_rate` is the EUR value of one unit of the currency on that date, and is > 0.
+  - `source` names where the rate was published (for example
+    "ECB euro foreign exchange reference rates"); the dashboard shows it per rate used.
+  - Loaded with `apex-mr load-fx data/fx/ecb-eurofxref-2025.csv`. The ECB publishes
+    units per EUR; the inverse is stored at 8 decimals. Loading again is idempotent.
+  - The dashboard converts a non-EUR sale at the rate of its sale date or the last
+    rate before it, at most 7 days earlier. Without such a rate the price stays
+    unconverted and the page says so. Nothing is interpolated.
 - **`cpi_index`**
   - Columns `(country, period, base)` (the primary key) and `value`.
   - `period` is the first day of a month, and `value` is > 0.
@@ -187,7 +194,8 @@ Both tables are empty. They are reference tables for the later price normalisati
 The plan:
 
 - `price_all_in_eur_minor` is the all-in price (premium added when the source states the
-  rate) converted at the FX rate of `event_date`.
+  rate) converted at the FX rate of `event_date`. (The dashboard already converts the
+  stated price to EUR on the fly for display and ranking; it does not store it.)
 - `price_real_eur_minor` is that price expressed in today's euros using the Belgian CPI.
 
 Neither is computed yet.

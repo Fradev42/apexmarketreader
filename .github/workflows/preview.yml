@@ -81,6 +81,7 @@ jobs:
         run: |
           uv run alembic upgrade head
           uv run apex-mr import-csv tests/fixtures/sample_auction_results.csv --source "Sample (fictitious)"
+          uv run apex-mr load-fx data/fx/ecb-eurofxref-2025.csv
 
       - name: Build report
         run: uv run apex-mr build-site --out site --junit reports/junit.xml --lint "${{ steps.lint.outcome }}"
