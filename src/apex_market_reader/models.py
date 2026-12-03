@@ -200,6 +200,12 @@ class IngestRun(Base):
             name="counts_non_negative",
         ),
         CheckConstraint("item_limit IS NULL OR item_limit > 0", name="item_limit_positive"),
+        CheckConstraint(
+            "records_matched >= 0 AND records_unmatched >= 0 AND records_skipped >= 0"
+            " AND (request_budget IS NULL OR request_budget > 0)"
+            " AND (requests_planned IS NULL OR requests_planned >= 0)",
+            name="watchlist_counts_non_negative",
+        ),
         Index("ix_ingest_runs_source_id", "source_id"),
     )
 
@@ -226,6 +232,18 @@ class IngestRun(Base):
         JSONB, default=list, server_default=text("'[]'::jsonb")
     )
     error: Mapped[str | None] = mapped_column(Text)
+    # Watchlist and request budget (migration 0007). `http_requests` is what was spent.
+    watchlist_version: Mapped[int | None] = mapped_column(Integer)
+    request_budget: Mapped[int | None] = mapped_column(Integer)  # NULL: no network
+    requests_planned: Mapped[int | None] = mapped_column(Integer)  # NULL: no query planning
+    # Watchlist queries run, [{"watchlist_id", "requests"}]; the planner reads it back to
+    # see when each entry was last queried.
+    queries: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
+    records_matched: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    records_unmatched: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    records_skipped: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
 
     source: Mapped[Source] = relationship()
 
@@ -369,6 +387,7 @@ class Observation(Base):
         Index("ix_observations_event_date", "event_date"),
         Index("ix_observations_source_id", "source_id"),
         Index("ix_observations_vehicle_id", "vehicle_id"),
+        Index("ix_observations_watchlist_id", "watchlist_id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -381,6 +400,12 @@ class Observation(Base):
         ForeignKey("raw_documents.id", ondelete="CASCADE"), unique=True
     )
     vehicle_id: Mapped[int | None] = mapped_column(ForeignKey("vehicles.id", ondelete="SET NULL"))
+    # The watchlist entry (config/watchlist.yaml) this observation matched, the watchlist
+    # version it was matched against, and the variant flag that matched; NULL = no match.
+    # Set at normalise time; `apex-mr rematch` recomputes them.
+    watchlist_id: Mapped[str | None] = mapped_column(String(80))
+    watchlist_version: Mapped[int | None] = mapped_column(Integer)
+    watchlist_variant: Mapped[str | None] = mapped_column(String(80))
     # The source's own id for the lot or listing; unique within the source.
     lot_or_listing_id: Mapped[str | None] = mapped_column(String(200))
     first_seen_at: Mapped[dt.datetime] = _now_col()

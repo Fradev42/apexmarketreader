@@ -32,6 +32,16 @@ class Settings(BaseSettings):
     apex_http_cache_dir: Path = Path("data/http-cache")
     apex_http_cache_ttl_hours: float = Field(default=24.0, ge=0)
 
+    # The watchlist of models to collect (docs/watchlist.md).
+    apex_watchlist_path: Path = Path("config/watchlist.yaml")
+    # Skip records that match no watchlist entry (their raw document is still kept).
+    # Unset: on for paid sources, off for the rest (CSV, bulk files).
+    apex_only_watchlist: bool | None = None
+    # Hard cap on HTTP requests per ingest run, and per-source overrides as JSON,
+    # e.g. {"some-api": 5}. The planner spreads them over the watchlist by priority.
+    apex_max_requests_per_run: int = Field(default=20, ge=1)
+    apex_max_requests_per_run_by_source: dict[str, int] = Field(default_factory=dict)
+
 
 @lru_cache
 def get_settings() -> Settings:

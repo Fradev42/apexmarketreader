@@ -90,6 +90,7 @@ discover() -> items -> fetch() -> raw_documents -> parse() -> normalise() -> obs
 
 ```bash
 uv run apex-mr ingest <source> [file] [--limit N] [--dry-run] [--source-name NAME] [--strict]
+                          [--max-requests N] [--only-watchlist | --no-only-watchlist]
 uv run apex-mr reparse <source> [--source-name NAME]
 ```
 
@@ -103,6 +104,10 @@ uv run apex-mr reparse <source> [--source-name NAME]
   / stored / duplicate / created / updated / failed counts, per-item errors and the
   reason a run stopped. `--dry-run` does all the work in a transaction and rolls it
   back: nothing is written, no run is logged.
+- **Watchlist.** Every record is matched against `config/watchlist.yaml` and the run
+  log counts matched / unmatched / skipped records. Sources that take queries are asked
+  only about watchlist entries, by priority and cadence, within a request budget per
+  run (`APEX_MAX_REQUESTS_PER_RUN`, `--max-requests`). See [watchlist.md](watchlist.md).
 - **`reparse`** rebuilds observations from stored raw documents only. It creates no HTTP
   client, so it cannot touch the network. Use it after improving a parser.
 
@@ -127,7 +132,10 @@ Images are never downloaded; an adapter may keep image URLs in the raw page.
    research table and in `sources/registry.py`.
 2. Subclass `SourceAdapter` (`src/apex_market_reader/sources/base.py`): set `name` (the
    registry key), `parser_version`, `source_type`, `access_method`, `uses_network = True`
-   and `base_url`; implement `discover`, `fetch` and `parse`. The runner copies the
+   and `base_url`; implement `discover`, `fetch` and `parse`. A source that takes
+   search parameters sets `supports_queries = True` (and `paid = True` if requests cost
+   money) and implements `discover_watchlist(client, entry, limit)`, building its
+   request from the watchlist entry only. The runner copies the
    registry's check dates onto the `sources` row.
    `parse` returns a row in the CSV column vocabulary (strings, `None` when the page
    does not clearly state it); the shared `normalise` validates it exactly like a CSV

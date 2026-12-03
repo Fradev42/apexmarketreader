@@ -9,7 +9,8 @@
   the same host, longer if robots.txt asks for a Crawl-delay;
 * retries network errors, 429 and 5xx with exponential backoff (and Retry-After);
 * follows redirects itself, so every hop is checked against robots.txt;
-* caches successful responses on disk, so a re-run does not fetch them again.
+* caches successful responses on disk, so a re-run does not fetch them again;
+* never sends more than ``max_requests`` (the run's budget; cached answers are free).
 
 ``transport`` performs the actual request; tests pass a fake one, so they need no network.
 """
@@ -54,6 +55,10 @@ class FetchError(HttpClientError):
         super().__init__(f"{url}: {reason}")
         self.url = url
         self.status = status
+
+
+class BudgetExhausted(HttpClientError):
+    """The run's request budget (APEX_MAX_REQUESTS_PER_RUN) is spent: no more requests."""
 
 
 class TransportError(Exception):
@@ -137,6 +142,8 @@ class PoliteHttpClient:
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.monotonic
     stats: HttpStats = field(default_factory=HttpStats)
+    #: Stop with BudgetExhausted once ``stats.requests`` reaches this (None: no cap).
+    max_requests: int | None = None
     _robots: dict[str, RobotFileParser] = field(default_factory=dict, repr=False)
     _last_request: dict[str, float] = field(default_factory=dict, repr=False)
 
@@ -268,6 +275,8 @@ class PoliteHttpClient:
         headers = {"User-Agent": self.user_agent, "Accept": "text/html,application/json;q=0.9"}
         attempt = 0
         while True:
+            if self.max_requests is not None and self.stats.requests >= self.max_requests:
+                raise BudgetExhausted(f"request budget reached before {url}")
             self._wait_turn(url)
             self.stats.requests += 1
             try:

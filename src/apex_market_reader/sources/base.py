@@ -31,6 +31,7 @@ from apex_market_reader.enums import AccessMethod, RecordType, SourceType
 from apex_market_reader.models import RawDocument
 from apex_market_reader.normalise.schemas import NormalisedRecord, normalise_row
 from apex_market_reader.sources.http import PoliteHttpClient
+from apex_market_reader.watchlist import WatchlistEntry
 
 
 @dataclass(frozen=True)
@@ -67,6 +68,13 @@ class SourceAdapter(ABC):
     record_type: ClassVar[RecordType] = RecordType.AUCTION_LOT
     uses_network: ClassVar[bool] = False
     base_url: ClassVar[str | None] = None
+    #: Requests to this source cost money: by default only watchlist models are kept.
+    paid: ClassVar[bool] = False
+    #: The source takes search parameters (an API): the runner then calls
+    #: ``discover_watchlist`` once per planned watchlist entry instead of ``discover``.
+    supports_queries: ClassVar[bool] = False
+    #: Estimated requests per watchlist query, for the planner (the client caps the real ones).
+    requests_per_query: ClassVar[int] = 1
 
     def __init__(self, source_name: str) -> None:
         #: The ``sources.name`` this adapter writes to.
@@ -75,6 +83,12 @@ class SourceAdapter(ABC):
     @abstractmethod
     def discover(self, client: PoliteHttpClient | None, limit: int | None) -> Iterator[Item]:
         """Items to fetch, newest first where the source has an order. Stop at ``limit``."""
+
+    def discover_watchlist(
+        self, client: PoliteHttpClient | None, entry: WatchlistEntry, limit: int | None
+    ) -> Iterator[Item]:
+        """Items for one watchlist entry; query sources build their request from it only."""
+        raise NotImplementedError(f"{self.name} does not support watchlist queries")
 
     @abstractmethod
     def fetch(self, client: PoliteHttpClient | None, item: Item) -> Fetched:

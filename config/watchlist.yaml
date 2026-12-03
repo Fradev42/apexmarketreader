@@ -1,0 +1,374 @@
+# APEX Market Reader watchlist: the models we collect listings and results for.
+#
+# Data, not code: edit this file to change what is watched; no code change is needed.
+# Bump `version` on every change (it is stored with each match, so `apex-mr rematch`
+# can bring old matches up to date). Schema and matching rules: docs/watchlist.md.
+#
+# Matching (src/apex_market_reader/watchlist.py): text is compared case-, accent- and
+# punctuation-insensitively, as whole words ("GT-R" = "gt r", "2.7" = "2 7").
+#   make / make_aliases   one must appear in the record's make or title
+#   aliases               one must appear (make words not needed in the alias)
+#   year_from / year_to   inclusive; a record outside them never matches
+#   include_keywords      if set, at least one must appear
+#   exclude_keywords      none may appear
+#   variants              optional flags: the first whose keyword appears is reported
+# priority: 1 = queried every run, 2 = weekly, 3 = monthly (paid / query sources).
+
+version: 1
+updated: 2026-12-03
+
+entries:
+  # ------------------------------------------------------------------ Tier A: halo / blue chip
+  - id: ferrari-f40
+    make: Ferrari
+    model: F40
+    year_from: 1987
+    year_to: 1992
+    tier: A
+    priority: 2
+    aliases: [F40]
+    exclude_keywords: [Competizione]
+    variants:
+      - {id: lm, name: F40 LM, keywords: [F40 LM]}
+    notes: Halo car, low volume.
+    source_refs: [internal report Dec 2026]
+
+  - id: ferrari-f50
+    make: Ferrari
+    model: F50
+    year_from: 1995
+    year_to: 1997
+    tier: A
+    priority: 2
+    aliases: [F50]
+    variants:
+      - {id: gt, name: F50 GT, keywords: [F50 GT]}
+    notes: Halo car, low volume.
+    source_refs: [internal report Dec 2026]
+
+  - id: ferrari-288-gto
+    make: Ferrari
+    model: 288 GTO
+    year_from: 1984
+    year_to: 1987
+    tier: A
+    priority: 2
+    aliases: [288 GTO, GTO]
+    exclude_keywords: ["250", "599", "Evoluzione"]
+    notes: Halo car, low volume. Year bounds keep the 250 GTO and 599 GTO out.
+    source_refs: [internal report Dec 2026]
+
+  - id: porsche-carrera-gt
+    make: Porsche
+    model: Carrera GT
+    year_from: 2004
+    year_to: 2007
+    tier: A
+    priority: 2
+    aliases: [Carrera GT, "980"]
+    notes: Halo car, low volume.
+    source_refs: [internal report Dec 2026]
+
+  - id: porsche-911-carrera-rs-2-7
+    make: Porsche
+    model: 911 Carrera RS 2.7
+    year_from: 1972
+    year_to: 1973
+    tier: A
+    priority: 2
+    aliases: [Carrera RS 2.7, RS 2.7, 2.7 RS, Carrera RS]
+    exclude_keywords: [RSR, "3.0", Replica, Recreation, Tribute]
+    variants:
+      - {id: touring, name: Touring, keywords: [Touring, M472]}
+      - {id: lightweight, name: Lightweight, keywords: [Lightweight, Sport, M471]}
+    notes: Blue chip. Replicas and recreations are excluded.
+    source_refs: [internal report Dec 2026]
+
+  - id: mercedes-benz-300-sl-gullwing
+    make: Mercedes-Benz
+    make_aliases: [Mercedes, MB]
+    model: 300 SL Gullwing (W198)
+    year_from: 1954
+    year_to: 1963
+    tier: A
+    priority: 2
+    aliases: [300 SL, 300SL, W198, W 198]
+    include_keywords: [Gullwing, Gull wing, Flügeltürer, Coupé, Coupe]
+    exclude_keywords: [Roadster, SLS, Replica, Recreation]
+    notes: >-
+      Years as given for W198 + Roadster together. Needs "Gullwing" or "coupé" in the
+      title, variant or body style, so a bare "300 SL" is not guessed.
+    source_refs: [internal report Dec 2026]
+
+  - id: mercedes-benz-300-sl-roadster
+    make: Mercedes-Benz
+    make_aliases: [Mercedes, MB]
+    model: 300 SL Roadster
+    year_from: 1954
+    year_to: 1963
+    tier: A
+    priority: 2
+    aliases: [300 SL, 300SL, W198, W 198]
+    include_keywords: [Roadster]
+    exclude_keywords: [Gullwing, Gull wing, Flügeltürer, SLS, Replica, Recreation]
+    notes: Years as given for W198 + Roadster together.
+    source_refs: [internal report Dec 2026]
+
+  # ------------------------------------------------------------------ Tier B: core youngtimers
+  - id: porsche-911-964
+    make: Porsche
+    model: 911 (964)
+    year_from: 1989
+    year_to: 1994
+    tier: B
+    priority: 1
+    aliases: ["964"]
+    exclude_keywords: [Backdate, Restomod, Singer]
+    variants:
+      - {id: turbo, name: Turbo, keywords: [Turbo]}
+      - {id: rs, name: RS, keywords: [RS]}
+      - {id: carrera-4, name: Carrera 4, keywords: [Carrera 4, C4]}
+      - {id: carrera-2, name: Carrera 2, keywords: [Carrera 2, C2]}
+    notes: Main focus. Backdates and restomods built on a 964 are excluded.
+    source_refs: [internal report Dec 2026]
+
+  - id: porsche-911-993
+    make: Porsche
+    model: 911 (993)
+    year_from: 1994
+    year_to: 1998
+    tier: B
+    priority: 1
+    aliases: ["993"]
+    variants:
+      - {id: turbo, name: Turbo, keywords: [Turbo]}
+      - {id: rs, name: RS, keywords: [RS]}
+      - {id: carrera-4s, name: Carrera 4S, keywords: [Carrera 4S, C4S]}
+      - {id: targa, name: Targa, keywords: [Targa]}
+    notes: Main focus.
+    source_refs: [internal report Dec 2026]
+
+  - id: porsche-911-996-carrera-2-3-4
+    make: Porsche
+    model: 911 (996) Carrera 2 3.4
+    year_from: 1997
+    year_to: 2001
+    tier: B
+    priority: 1
+    aliases: ["996"]
+    exclude_keywords: [Turbo, GT3, GT2, Targa, Carrera 4, C4, 4S, C4S, "3.6"]
+    notes: Carrera 2 with the 3.4 engine only (coupé and cabriolet).
+    source_refs: [internal report Dec 2026]
+
+  - id: bmw-m3-e30
+    make: BMW
+    model: M3 (E30)
+    year_from: 1986
+    year_to: 1991
+    tier: B
+    priority: 1
+    aliases: [M3 E30, E30 M3, M3]
+    exclude_keywords: [E36, E46, E90, E92, E93, F80, G80, "325", "318", "320"]
+    variants:
+      - {id: evolution, name: Evolution / Sport Evolution, keywords: [Evolution, Evo]}
+      - {id: convertible, name: Convertible, keywords: [Convertible, Cabrio, Cabriolet]}
+    notes: Main focus.
+    source_refs: [internal report Dec 2026]
+
+  - id: bmw-m5-e60-e61
+    make: BMW
+    model: M5 (E60/E61) V10
+    year_from: 2005
+    year_to: 2010
+    tier: B
+    priority: 1
+    aliases: [M5 E60, M5 E61, E60 M5, E61 M5, M5]
+    exclude_keywords: [E28, E34, E39, F10, F90, G90]
+    variants:
+      - {id: touring, name: Touring (E61), keywords: [Touring, E61]}
+    notes: Main focus.
+    source_refs: [internal report Dec 2026]
+
+  - id: ferrari-f430-coupe
+    make: Ferrari
+    model: F430 coupé
+    year_from: 2004
+    year_to: 2009
+    tier: B
+    priority: 1
+    aliases: [F430, 430 Scuderia]
+    exclude_keywords: [Spider, Spyder, 16M, Challenge, GT2, GTC]
+    variants:
+      - {id: scuderia, name: 430 Scuderia, keywords: [Scuderia]}
+    notes: The 430 Scuderia counts, flagged as a variant.
+    source_refs: [internal report Dec 2026]
+
+  - id: ferrari-f430-spider
+    make: Ferrari
+    model: F430 Spider
+    year_from: 2004
+    year_to: 2009
+    tier: B
+    priority: 1
+    aliases: [F430, 430 Scuderia, Scuderia Spider 16M]
+    include_keywords: [Spider, Spyder, 16M]
+    exclude_keywords: [Challenge, GT2, GTC]
+    variants:
+      - {id: scuderia-spider-16m, name: Scuderia Spider 16M, keywords: [16M, Scuderia]}
+    notes: The Scuderia Spider 16M counts, flagged as a variant.
+    source_refs: [internal report Dec 2026]
+
+  - id: honda-nsx-na1-na2
+    make: Honda
+    make_aliases: [Acura]
+    model: NSX (1st gen, NA1/NA2)
+    year_from: 1990
+    year_to: 2005
+    tier: B
+    priority: 1
+    aliases: [NSX, NA1, NA2]
+    exclude_keywords: [NC1, Hybrid, Type S Zero]
+    variants:
+      - {id: na1, name: NA1, keywords: [NA1]}
+      - {id: na2, name: NA2, keywords: [NA2]}
+      - {id: type-r, name: Type R, keywords: [Type R, NSX R]}
+      - {id: nsx-t, name: NSX-T, keywords: [NSX T, Targa]}
+    notes: Main focus. The second generation (NC1, 2016 on) is out.
+    source_refs: [internal report Dec 2026]
+
+  - id: toyota-supra-a80
+    make: Toyota
+    model: Supra (A80)
+    year_from: 1993
+    year_to: 2002
+    tier: B
+    priority: 1
+    aliases: [Supra A80, A80 Supra, Supra Mk4, Supra Mk IV, Supra MkIV, JZA80, Supra]
+    exclude_keywords: [A70, Mk3, Mk III, A90, Mk5, Mk V, GR Supra, Celica]
+    variants:
+      - {id: turbo, name: Twin Turbo, keywords: [Turbo, RZ]}
+    notes: Main focus.
+    source_refs: [internal report Dec 2026]
+
+  - id: nissan-skyline-gt-r-r33
+    make: Nissan
+    model: Skyline GT-R (R33)
+    year_from: 1995
+    year_to: 1998
+    tier: B
+    priority: 1
+    aliases: [Skyline GT-R, GT-R R33, R33 GT-R, BCNR33, R33]
+    exclude_keywords: [R32, R34, GTS, GTS-t, GTS25, "R35"]
+    variants:
+      - {id: v-spec, name: V-Spec, keywords: [V Spec, VSpec]}
+      - {id: lm-limited, name: LM Limited, keywords: [LM Limited]}
+    notes: Main focus. GT-R only (the GTS-t is excluded).
+    source_refs: [internal report Dec 2026]
+
+  - id: audi-s6-c4-4-2-v8
+    make: Audi
+    model: S6 4.2 V8 (C4)
+    year_from: 1994
+    year_to: 1997
+    tier: B
+    priority: 1
+    aliases: [S6 4.2, S6 Plus, S6 C4, C4 S6, S6]
+    exclude_keywords: ["2.2", 20V, C5, C6, C7, C8, RS6, RS 6]
+    variants:
+      - {id: plus, name: S6 Plus, keywords: [Plus]}
+      - {id: avant, name: Avant, keywords: [Avant]}
+    notes: The 4.2 V8 only (the 2.2 five-cylinder turbo is excluded).
+    source_refs: [internal report Dec 2026]
+
+  - id: volvo-850-t5-r
+    make: Volvo
+    model: 850 T5-R
+    year_from: 1995
+    year_to: 1995
+    tier: B
+    priority: 1
+    aliases: [850 T5-R, T5-R, T5R]
+    notes: Main focus.
+    source_refs: [internal report Dec 2026]
+
+  - id: ford-escort-rs2000-4x4
+    make: Ford
+    model: Escort RS2000 4x4
+    year_from: 1991
+    year_to: 1995
+    tier: B
+    priority: 1
+    aliases: [Escort RS2000 4x4, Escort RS 2000 4x4, RS2000 4x4, RS 2000 4x4]
+    notes: The four-wheel-drive Mk5/Mk6 RS2000 only.
+    source_refs: [internal report Dec 2026]
+
+  # ------------------------------------------------------------------ Tier C: entry level
+  - id: volkswagen-golf-gti-mk2
+    make: Volkswagen
+    make_aliases: [VW]
+    model: Golf GTI Mk2
+    year_from: 1984
+    year_to: 1992
+    tier: C
+    priority: 3
+    aliases: [Golf GTI, Golf II GTI, Golf GTI II, Golf 2 GTI, GTI Mk2, Golf Mk2 GTI, Mk2 GTI]
+    exclude_keywords:
+      [Mk1, Mk 1, Mk3, Mk 3, Mk4, Mk 4, Mk5, Mk 5, Mk6, Mk 6, Mk7, Mk 7, Mk8, Mk 8,
+       Golf III, Golf IV, Golf V, Golf VI, Golf VII, Golf VIII, VR6, TCR, Clubsport, "7.5"]
+    variants:
+      - {id: 16v, name: 16V, keywords: [16V]}
+      - {id: 8v, name: 8V, keywords: [8V]}
+    notes: Mk2 only; later generations are excluded by name and by year.
+    source_refs: [internal report Dec 2026]
+
+  - id: volkswagen-golf-vr6-mk3
+    make: Volkswagen
+    make_aliases: [VW]
+    model: Golf VR6 / GTI VR6 Mk3
+    year_from: 1992
+    year_to: 1998
+    tier: C
+    priority: 3
+    aliases: [Golf VR6, GTI VR6, Golf III VR6, Golf Mk3 VR6, Golf 3 VR6]
+    exclude_keywords: [Mk4, Mk 4, Golf IV, 4Motion, R32, Corrado]
+    notes: Mk3 only.
+    source_refs: [internal report Dec 2026]
+
+  - id: mazda-mx-5-nb
+    make: Mazda
+    model: MX-5 (NB)
+    year_from: 1998
+    year_to: 2005
+    tier: C
+    priority: 3
+    aliases: [MX-5 NB, MX5 NB, Miata NB, MX-5, MX5, Miata]
+    exclude_keywords: [NA, NC, ND, RF]
+    notes: Second generation only.
+    source_refs: [internal report Dec 2026]
+
+  # ------------------------------------------------------------------ Tier D: Italian 1960s-70s
+  - id: alfa-romeo-gtv-1750-2000-bertone
+    make: Alfa Romeo
+    make_aliases: [Alfa]
+    model: GTV 1750 / 2000 (Bertone)
+    year_from: 1967
+    year_to: 1977
+    tier: D
+    priority: 3
+    aliases: [GTV 1750, GTV 2000, 1750 GTV, 2000 GTV, 1750 GT Veloce, GT 1750 Veloce, 2000 GT Veloce, GT 2000 Veloce]
+    exclude_keywords: [GTV6, "916", Spider, Junior, GTAm]
+    notes: Focus on 1969-1972.
+    source_refs: [internal report Dec 2026]
+
+  - id: alfa-romeo-spider-2000-veloce
+    make: Alfa Romeo
+    make_aliases: [Alfa]
+    model: Spider 2000 Veloce
+    year_from: 1971
+    year_to: 1982
+    tier: D
+    priority: 3
+    aliases: [Spider 2000 Veloce, 2000 Spider Veloce, Spider Veloce 2000, 2000 Spider]
+    exclude_keywords: [Duetto, "1300", "1600", Junior, "916", Brera]
+    notes: The 2000 Veloce only.
+    source_refs: [internal report Dec 2026]

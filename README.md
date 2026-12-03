@@ -63,7 +63,19 @@ uv run apex-mr reparse csv
 normalises it into `observations` (re-running adds no duplicates) and logs the run in
 `ingest_runs`. `reparse` rebuilds observations from the stored raw documents without
 network access. Sources, the research on which auction sites may be fetched, and the CSV
-template are in [docs/sources.md](docs/sources.md). The older commands below do the
+template are in [docs/sources.md](docs/sources.md).
+
+Every record is matched against the watchlist of models we collect for
+(`config/watchlist.yaml`, see [docs/watchlist.md](docs/watchlist.md)). Query sources only
+ask about watchlist models, within a request budget per run (`APEX_MAX_REQUESTS_PER_RUN`):
+
+```bash
+uv run apex-mr watchlist list
+uv run apex-mr watchlist match "1995 Porsche 911 Carrera 2 (993)" --year 1995
+uv run apex-mr rematch
+```
+
+`rematch` recomputes `observations.watchlist_id` after the watchlist changes. The older commands below do the
 same for a CSV file:
 
 ```bash
@@ -338,7 +350,9 @@ src/apex_market_reader/
   importer.py        import_csv, renormalise, and the shared normalise/upsert step
   sources/           ingestion: base.py (adapter interface), http.py (polite client:
                      robots.txt, rate limit, retries, cache), runner.py (ingest, reparse),
-                     csv_source.py, registry.py (which sites may be fetched, and why)
+                     csv_source.py, registry.py (which sites may be fetched, and why),
+                     planner.py (which watchlist entries a query source asks about)
+  watchlist.py       load and validate config/watchlist.yaml; match records to entries
   cli.py             `apex-mr` command
   api.py             FastAPI app (/health)
   dashboard.py       figures for the dashboard (sell-through, completeness, …)
@@ -354,10 +368,12 @@ src/apex_market_reader/
   system_page.py     renders /systeem/ from that report
   definitions.py     the metric definitions, shared by footnotes and the Systeem glossary
   static/            apex-thema.css (theme), app.css, markt.css, logo SVGs, status.js, lade.js
+config/watchlist.yaml  the watchlist of models (data; see docs/watchlist.md)
 media/holdings/      photos per client and car (none in the repository)
 migrations/          Alembic
 tests/               pytest (unit + Postgres integration), fixtures/
 docs/csv-import.md   CSV format
 docs/sources.md      source research, ingestion, CSV template (docs/csv_template.csv)
 docs/data-model.md   data model
+docs/watchlist.md    watchlist format, matching, request budget and cadence
 ```

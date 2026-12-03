@@ -1,5 +1,6 @@
-"""Command line: ``apex-mr ingest``, ``reparse``, ``import-csv``, ``renormalise``,
-``seed``, ``load-fx``, ``import-clients`` and ``build-site``."""
+"""Command line: ``apex-mr ingest``, ``reparse``, ``rematch``, ``watchlist``,
+``import-csv``, ``renormalise``, ``seed``, ``load-fx``, ``import-clients`` and
+``build-site``."""
 
 import argparse
 import sys
@@ -92,7 +93,14 @@ def _cmd_ingest(args: argparse.Namespace) -> int:
     engine = make_engine(args.database_url)
     with make_session_factory(engine)() as session:
         try:
-            r = ingest(session, adapter, limit=args.limit, dry_run=args.dry_run)
+            r = ingest(
+                session,
+                adapter,
+                limit=args.limit,
+                dry_run=args.dry_run,
+                only_watchlist=args.only_watchlist,
+                budget=args.max_requests,
+            )
         except (SourceRefused, UserAgentMissing, ValueError) as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 2
@@ -106,6 +114,21 @@ def _cmd_ingest(args: argparse.Namespace) -> int:
     print(f"  observations created:  {r.observations_created}")
     print(f"  observations updated:  {r.observations_updated}")
     print(f"  failed:                {r.failed}")
+    print(
+        f"  {f'watchlist v{r.watchlist_version}:':23}{r.records_matched} matched, "
+        f"{r.records_unmatched} unmatched, {r.records_skipped} skipped (not on the watchlist)"
+    )
+    if r.request_budget is not None:
+        planned = "-" if r.requests_planned is None else r.requests_planned
+        print(
+            f"  requests:              budget {r.request_budget}, planned {planned}, "
+            f"spent {r.http_requests}" + (" (budget reached)" if r.budget_reached else "")
+        )
+    if r.plan is not None:
+        print(
+            f"  watchlist queries:     {len(r.plan.queries)} planned, "
+            f"{len(r.plan.not_due)} not due, {len(r.plan.over_budget)} over budget"
+        )
     for key, reason in r.failures:
         print(f"  - {key}: {reason}")
     unknown = getattr(adapter, "unknown_columns", None)
@@ -139,6 +162,70 @@ def _cmd_reparse(args: argparse.Namespace) -> int:
     print(f"  failed validation:       {summary.failed}")
     _print_failures(summary.failures)
     return 1 if args.strict and summary.failed else 0
+
+
+def _cmd_rematch(args: argparse.Namespace) -> int:
+    from apex_market_reader.watchlist import WatchlistError, get_watchlist, rematch
+
+    try:
+        watchlist = get_watchlist()
+    except WatchlistError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    engine = make_engine(args.database_url)
+    with make_session_factory(engine)() as session:
+        try:
+            s = rematch(session, args.source, watchlist)
+        except LookupError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+    scope = f"source {args.source!r}" if args.source else "all sources"
+    print(f"Rematched observations of {scope} against watchlist version {watchlist.version}")
+    print(f"  observations:  {s.total}")
+    print(f"  matched:       {s.matched}")
+    print(f"  unmatched:     {s.unmatched}")
+    print(f"  changed:       {s.changed}")
+    for entry_id, n in sorted((s.by_entry or {}).items(), key=lambda kv: (-kv[1], kv[0])):
+        print(f"    {n:4d}  {entry_id}")
+    return 0
+
+
+def _cmd_watchlist_list(args: argparse.Namespace) -> int:
+    from apex_market_reader.watchlist import WatchlistError, get_watchlist
+
+    try:
+        wl = get_watchlist()
+    except WatchlistError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    tiers = {t: sum(e.tier == t for e in wl.entries) for t in "ABCD"}
+    per_tier = ", ".join(f"{t} {n}" for t, n in tiers.items())
+    print(f"Watchlist version {wl.version}: {len(wl.entries)} entries ({per_tier})")
+    for e in sorted(wl.entries, key=lambda e: (e.tier, e.priority, e.id)):
+        years = f"{e.year_from}-{e.year_to}"
+        print(f"  {e.tier}  p{e.priority}  {e.id:38s} {e.label:44s} {years}")
+    return 0
+
+
+def _cmd_watchlist_match(args: argparse.Namespace) -> int:
+    from apex_market_reader.watchlist import WatchlistError, explain, find_match, get_watchlist
+
+    try:
+        wl = get_watchlist()
+    except WatchlistError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    found = find_match(args.make, None, None, args.year, args.title, wl)
+    if found is None:
+        print(f"no match: {args.title!r}" + (f" ({args.year})" if args.year else ""))
+    else:
+        e = found.entry
+        variant = f", variant {found.variant.name}" if found.variant else ""
+        print(f"match: {e.id} ({e.label}, tier {e.tier}, priority {e.priority}{variant})")
+    for c in explain(args.make, None, None, args.year, args.title, wl):
+        mark = "+" if c.ok else "-"
+        print(f"  {mark} {c.entry.id}: {c.reason}")
+    return 0 if found else 1
 
 
 def _cmd_seed(args: argparse.Namespace) -> int:
@@ -236,6 +323,19 @@ def build_parser() -> argparse.ArgumentParser:
     ing.add_argument(
         "--dry-run", action="store_true", help="do everything, then roll the database back"
     )
+    ing.add_argument(
+        "--only-watchlist",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="skip records that match no watchlist entry (default: APEX_ONLY_WATCHLIST, "
+        "else on for paid sources only); raw documents are always kept",
+    )
+    ing.add_argument(
+        "--max-requests",
+        type=int,
+        default=None,
+        help="HTTP request budget for this run (default: APEX_MAX_REQUESTS_PER_RUN)",
+    )
     ing.add_argument("--strict", action="store_true", help="exit 1 if any item failed")
     ing.set_defaults(func=_cmd_ingest)
 
@@ -261,6 +361,20 @@ def build_parser() -> argparse.ArgumentParser:
     ren.add_argument("--source", required=True)
     ren.add_argument("--strict", action="store_true", help="exit 1 if any row failed")
     ren.set_defaults(func=_cmd_renormalise)
+
+    rem = sub.add_parser("rematch", help="recompute watchlist matches of stored observations")
+    rem.add_argument("--source", default=None, help="only this source (sources.name)")
+    rem.set_defaults(func=_cmd_rematch)
+
+    wat = sub.add_parser("watchlist", help="the watchlist of models (config/watchlist.yaml)")
+    wsub = wat.add_subparsers(dest="watchlist_command", required=True)
+    wl_list = wsub.add_parser("list", help="show every entry by tier")
+    wl_list.set_defaults(func=_cmd_watchlist_list)
+    wl_match = wsub.add_parser("match", help="which entry a title matches, and why (debugging)")
+    wl_match.add_argument("title", help='e.g. "1995 Porsche 911 Carrera 2 (993)"')
+    wl_match.add_argument("--year", type=int, default=None)
+    wl_match.add_argument("--make", default=None, help="if the title does not name it")
+    wl_match.set_defaults(func=_cmd_watchlist_match)
 
     sed = sub.add_parser("seed", help="insert placeholder sources and the example taxonomy")
     sed.set_defaults(func=_cmd_seed)

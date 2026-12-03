@@ -46,6 +46,9 @@ class NormalisationStatus(StrEnum):
     PENDING = "pending"
     OK = "ok"
     FAILED = "failed"
+    # Read fine, but matches no watchlist entry while only watchlist models are kept
+    # (APEX_ONLY_WATCHLIST). The raw document stays; no observation is made.
+    SKIPPED = "skipped"
 
 
 class IngestRunStatus(StrEnum):

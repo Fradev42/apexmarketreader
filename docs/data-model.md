@@ -67,7 +67,7 @@ What was received, unchanged. This was `raw_records`.
 | `record_type` | `auction_lot`, `listing` or `private_sale`, as a hint before parsing. |
 | `origin` | For example `file.csv:row 12`. |
 | `parser_version_applied` | Version of the parser that last ran on the document. The CSV importer writes `csv-3` (`csv-2` before `concours`/`project`, `csv-1` before "bid to"). |
-| `normalisation_status`, `normalisation_error`, `normalised_at` | Outcome of the last parse. |
+| `normalisation_status`, `normalisation_error`, `normalised_at` | Outcome of the last parse: `pending`, `ok`, `failed`, or `skipped` (not on the watchlist while only-watchlist was on; the document is kept, migration 0007). |
 
 Fetched documents are indexed on `(source_id, url)` (migration 0005), so a re-run of an
 ingest finds a page it already has without fetching it again.
@@ -85,6 +85,11 @@ One row per `apex-mr ingest` run (migration 0005); see [sources.md](sources.md).
 | `errors` (JSONB), `error` | Per-item failures `[{"item", "reason"}]` (first 100), and why the run stopped. |
 
 Dry runs (`--dry-run`) are rolled back and leave no row.
+
+Migration 0007 adds the watchlist columns to `ingest_runs` ([watchlist.md](watchlist.md)):
+`watchlist_version`, `request_budget`, `requests_planned`, `queries` (JSONB,
+`[{"watchlist_id", "requests"}]`), `records_matched`, `records_unmatched` and
+`records_skipped` (all `>= 0`).
 
 Migration 0006 adds `concours` and `project` to `restoration_status` on `observations` and
 `holdings` (a downgrade maps both to `unknown`).
@@ -131,6 +136,7 @@ One auction lot, listing or private sale. This was `vehicle_records`.
 | Result and price | `status` (`sold` / `not_sold` / `for_sale` / `withdrawn` / `sold_after_sale` / `unknown`), `currency` (ISO 4217), `estimate_low_minor` ≤ `estimate_high_minor`, `price_amount_minor`, `price_type` (`hammer` / `hammer_incl_premium` / `asking` / `high_bid` / `private_reported`), `buyer_premium_included` (bool, nullable), `buyers_premium_rate` (0 to 100), `reserve_status` (`no_reserve` / `reserve_met` / `reserve_not_met`) |
 | Market signals | `bid_count`, `watcher_count`, `view_count`, `comment_count` (each ≥ 0) |
 | Normalised price (later) | `price_all_in_eur_minor`, `price_real_eur_minor`, `price_normalised_at` |
+| Watchlist (migration 0007) | `watchlist_id` (entry id from `config/watchlist.yaml`, nullable, indexed), `watchlist_version`, `watchlist_variant`. Set at normalise time, recomputed by `apex-mr rematch`; see [watchlist.md](watchlist.md). |
 | Condition and history as the source states them | `matching_numbers`, `restoration_status`, `condition_notes`, `colour_exterior`, `colour_interior`, `steering`, `transmission`, `number_of_owners`, `provenance_notes`, `documentation_notes` |
 
 Constraints:

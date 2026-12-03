@@ -43,6 +43,7 @@ from apex_market_reader.normalise.schemas import (
     NormalisedRecord,
     normalise_row,
 )
+from apex_market_reader.watchlist import Watchlist, get_watchlist, match_fields
 
 # Written to raw_documents.parser_version_applied; bump when normalisation changes so
 # documents parsed by an older version can be found and re-run.
@@ -77,6 +78,7 @@ class RenormaliseSummary:
     processed: int = 0
     created: int = 0
     updated: int = 0
+    skipped: int = 0  # not on the watchlist while only watchlist models are kept
     failures: list[RowFailure] = field(default_factory=list)
 
     @property
@@ -219,8 +221,15 @@ def normalise_raw(
     raw: RawDocument,
     to_record: RecordBuilder = csv_record,
     parser_version: str = PARSER_VERSION,
+    *,
+    only_watchlist: bool = False,
+    watchlist: Watchlist | None = None,
 ) -> tuple[bool, str | None]:
     """(Re)build the observation for ``raw``. Returns (created, error).
+
+    Every observation is matched against the watchlist (``watchlist_*`` columns). With
+    ``only_watchlist``, a record that matches no entry gets no observation: its raw
+    document stays, marked ``skipped`` (an observation that already exists is kept).
 
     The upsert every source goes through: keyed on the raw document and, when the source
     gives one, on (source, lot_or_listing_id), so running it again creates no duplicates.
@@ -236,9 +245,26 @@ def normalise_raw(
         return False, str(exc)
 
     values = observation_values(normalised.model_dump())
+    wl = watchlist or get_watchlist()
+    values.update(
+        match_fields(
+            values["make"],
+            values["model"],
+            values["variant"],
+            values["body_style"],
+            values["model_year"],
+            values["first_registration_year"],
+            wl,
+        )
+    )
     seen = raw.fetched_at or now
     existing = _find_observation(session, raw, values["lot_or_listing_id"])
     created = existing is None
+    if only_watchlist and existing is None and values["watchlist_id"] is None:
+        raw.record_type = normalised.record_type
+        raw.normalisation_status = NormalisationStatus.SKIPPED
+        raw.normalisation_error = f"not on the watchlist (version {wl.version})"
+        return False, None
     raw.record_type = normalised.record_type
     raw.normalisation_status = NormalisationStatus.OK
     raw.normalisation_error = None
@@ -345,6 +371,8 @@ def renormalise(
     source_name: str,
     to_record: RecordBuilder = csv_record,
     parser_version: str = PARSER_VERSION,
+    *,
+    only_watchlist: bool = False,
 ) -> RenormaliseSummary:
     """Rebuild observations from every raw document of a source, without fetching.
 
@@ -365,7 +393,9 @@ def renormalise(
         summary.processed += 1
         savepoint = session.begin_nested()
         try:
-            created, error = normalise_raw(session, raw, to_record, parser_version)
+            created, error = normalise_raw(
+                session, raw, to_record, parser_version, only_watchlist=only_watchlist
+            )
             session.flush()
         except Exception as exc:
             savepoint.rollback()
@@ -375,6 +405,8 @@ def renormalise(
             savepoint.commit()
         if error is not None:
             summary.failures.append(RowFailure(_row_from_origin(raw.origin), error))
+        elif raw.normalisation_status is NormalisationStatus.SKIPPED:
+            summary.skipped += 1
         elif created:
             summary.created += 1
         else:
