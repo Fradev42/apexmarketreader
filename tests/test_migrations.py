@@ -22,6 +22,11 @@ NEW_TABLES = {
     "price_changes",
     "fx_rates",
     "cpi_index",
+    "clients",
+    "holdings",
+    "holding_valuations",
+    "holding_images",
+    "holding_advice",
 }
 HASH_A, HASH_B = "a" * 64, "b" * 64
 

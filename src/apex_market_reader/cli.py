@@ -1,5 +1,5 @@
-"""Command line: ``apex-mr import-csv``, ``renormalise``, ``seed``, ``load-fx`` and
-``build-site``."""
+"""Command line: ``apex-mr import-csv``, ``renormalise``, ``seed``, ``load-fx``,
+``import-clients`` and ``build-site``."""
 
 import argparse
 import sys
@@ -89,13 +89,38 @@ def _cmd_load_fx(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_import_clients(args: argparse.Namespace) -> int:
+    from apex_market_reader.clients import ClientFileError, import_clients
+
+    engine = make_engine(args.database_url)
+    with make_session_factory(engine)() as session:
+        try:
+            summary = import_clients(session, args.path)
+        except ClientFileError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+    print(f"Import of {args.path.name}")
+    print(f"  clients:    {summary.clients_created} created, {summary.clients_updated} updated")
+    print(f"  holdings:   {summary.holdings}")
+    print(f"  valuations: {summary.valuations}")
+    print(f"  advice:     {summary.advice}")
+    print(f"  photos:     {summary.images}")
+    return 0
+
+
 def _cmd_build_site(args: argparse.Namespace) -> int:
-    from apex_market_reader.site import BuildInfo, build_site
+    from apex_market_reader.site import BuildInfo, PrivateClientDataError, build_site
 
     engine = make_engine(args.database_url)
     info = BuildInfo.from_env(lint=args.lint, junit=args.junit)
     with make_session_factory(engine)() as session:
-        index, has_fonts = build_site(session, args.out, info, args.node_modules)
+        try:
+            index, has_fonts = build_site(
+                session, args.out, info, args.node_modules, media_dir=args.media
+            )
+        except PrivateClientDataError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 3
     print(f"Wrote {index}")
     if not has_fonts:
         print("  note: web fonts not found; run `npm ci` first (falling back to system fonts)")
@@ -134,13 +159,23 @@ def build_parser() -> argparse.ArgumentParser:
     fx.add_argument("--source", default=None, help="name stored with each rate")
     fx.set_defaults(func=_cmd_load_fx)
 
-    site = sub.add_parser("build-site", help="render a static status report (preview deploys)")
+    cli = sub.add_parser("import-clients", help="load client collections from a JSON file")
+    cli.add_argument("path", type=Path)
+    cli.set_defaults(func=_cmd_import_clients)
+
+    site = sub.add_parser("build-site", help="render the static site (preview deploys)")
     site.add_argument("--out", type=Path, default=Path("site"), help="output directory")
     site.add_argument(
         "--node-modules",
         type=Path,
         default=Path("node_modules"),
         help="where `npm ci` installed the Fontsource fonts",
+    )
+    site.add_argument(
+        "--media",
+        type=Path,
+        default=Path("media"),
+        help="folder with the holdings' photos (media/holdings/<client>/<holding>/)",
     )
     site.add_argument("--junit", type=Path, default=None, help="pytest JUnit XML report")
     site.add_argument(

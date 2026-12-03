@@ -12,9 +12,13 @@
 * ``price_changes``          - asking-price history of listings.
 * ``vehicles``               - one row per physical car; observations are matched to it.
 * ``taxonomy_nodes``         - make > model > generation > variant > trim, with stable keys.
-* ``fx_rates``, ``cpi_index``- reference data for later price normalisation (empty for now).
+* ``fx_rates``, ``cpi_index``- reference data for price normalisation.
+* ``clients``, ``holdings``, ``holding_valuations``, ``holding_images``,
+  ``holding_advice``      - APEX clients' collections, valued like a portfolio.
 
-No personal data of sellers, bidders or owners is stored anywhere.
+No personal data of sellers, bidders or owners in the market data. Client data is kept
+to what the advice needs (a display name, a region, the cars); the repository and the
+public preview only ever hold fictitious clients (``clients.fictitious``).
 """
 
 import datetime as dt
@@ -46,10 +50,12 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from apex_market_reader.enums import (
     AccessMethod,
+    AdviceType,
     Assessor,
     AttributeKey,
     AttributeMethod,
     Channel,
+    HoldingStatus,
     MileageQualifier,
     MileageUnit,
     NormalisationStatus,
@@ -63,6 +69,7 @@ from apex_market_reader.enums import (
     TaxonomyLevel,
     Transmission,
     TriState,
+    ValuationMethod,
 )
 
 NAMING_CONVENTION = {
@@ -492,3 +499,194 @@ class CpiIndex(Base):
     period: Mapped[dt.date] = mapped_column(Date, primary_key=True)  # first day of the month
     base: Mapped[str] = mapped_column(String(40), primary_key=True)  # e.g. "2013=100"
     value: Mapped[Decimal] = mapped_column(Numeric(10, 4))
+
+
+# --------------------------------------------------------------------------- client portfolios
+
+SLUG_PATTERN = "^[a-z0-9]+(-[a-z0-9]+)*$"
+
+
+class Client(Base):
+    """An APEX client whose collection is followed like a portfolio.
+
+    ``fictitious`` marks sample data. The site build only publishes clients that are
+    fictitious, unless ``APEX_ALLOW_PRIVATE_CLIENT_PAGES`` is set (see ``site.py``).
+    """
+
+    __tablename__ = "clients"
+    __table_args__ = (CheckConstraint(f"slug ~ '{SLUG_PATTERN}'", name="slug_format"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    slug: Mapped[str] = mapped_column(String(100), unique=True)
+    display_name: Mapped[str] = mapped_column(String(200))
+    region: Mapped[str | None] = mapped_column(String(120))
+    advisor_note: Mapped[str | None] = mapped_column(Text)
+    fictitious: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    created_at: Mapped[dt.datetime] = _now_col()
+
+    holdings: Mapped[list["Holding"]] = relationship(
+        back_populates="client", cascade="all, delete-orphan", order_by="Holding.id"
+    )
+
+
+class Holding(Base):
+    """One car in a client's collection. Identity and originality fields follow
+    ``observations`` so a holding can be compared with market results."""
+
+    __tablename__ = "holdings"
+    __table_args__ = (
+        CheckConstraint(f"slug ~ '{SLUG_PATTERN}'", name="slug_format"),
+        CheckConstraint(
+            "acquisition_currency IS NULL OR acquisition_currency ~ '^[A-Z]{3}$'",
+            name="acquisition_currency_iso",
+        ),
+        CheckConstraint(
+            "sold_currency IS NULL OR sold_currency ~ '^[A-Z]{3}$'", name="sold_currency_iso"
+        ),
+        CheckConstraint(
+            "acquisition_price_minor IS NULL OR acquisition_currency IS NOT NULL",
+            name="acquisition_price_has_currency",
+        ),
+        CheckConstraint(
+            "sold_price_minor IS NULL OR sold_currency IS NOT NULL",
+            name="sold_price_has_currency",
+        ),
+        CheckConstraint(
+            "(acquisition_price_minor IS NULL OR acquisition_price_minor >= 0) "
+            "AND (sold_price_minor IS NULL OR sold_price_minor >= 0)",
+            name="amounts_non_negative",
+        ),
+        CheckConstraint(
+            "status = 'sold' OR (sold_price_minor IS NULL AND sold_date IS NULL)",
+            name="sold_fields_only_when_sold",
+        ),
+        CheckConstraint(
+            "mileage_value IS NULL OR mileage_unit IS NOT NULL", name="mileage_has_unit"
+        ),
+        CheckConstraint("mileage_value IS NULL OR mileage_value >= 0", name="mileage_non_negative"),
+        UniqueConstraint("client_id", "slug"),
+        Index("ix_holdings_make_model", "make", "model"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
+    slug: Mapped[str] = mapped_column(String(150))  # unique within the client
+
+    make: Mapped[str] = mapped_column(String(100))
+    model: Mapped[str] = mapped_column(String(150))
+    variant: Mapped[str | None] = mapped_column(String(200))
+    model_year: Mapped[int | None] = mapped_column(Integer)
+    chassis_number: Mapped[str | None] = mapped_column(String(100))
+
+    mileage_value: Mapped[int | None] = mapped_column(Integer)
+    mileage_unit: Mapped[MileageUnit | None] = mapped_column(text_enum(MileageUnit, "mileage_unit"))
+    matching_numbers: Mapped[TriState] = mapped_column(
+        text_enum(TriState, "matching_numbers"),
+        default=TriState.UNKNOWN,
+        server_default=TriState.UNKNOWN.value,
+    )
+    restoration_status: Mapped[RestorationStatus] = mapped_column(
+        text_enum(RestorationStatus, "restoration_status"),
+        default=RestorationStatus.UNKNOWN,
+        server_default=RestorationStatus.UNKNOWN.value,
+    )
+    condition_notes: Mapped[str | None] = mapped_column(Text)
+
+    acquisition_date: Mapped[dt.date | None] = mapped_column(Date)
+    acquisition_price_minor: Mapped[int | None] = mapped_column(BigInteger)
+    acquisition_currency: Mapped[str | None] = mapped_column(String(3))
+    status: Mapped[HoldingStatus] = mapped_column(
+        text_enum(HoldingStatus, "status"),
+        default=HoldingStatus.IN_COLLECTION,
+        server_default=HoldingStatus.IN_COLLECTION.value,
+    )
+    sold_date: Mapped[dt.date | None] = mapped_column(Date)
+    sold_price_minor: Mapped[int | None] = mapped_column(BigInteger)
+    sold_currency: Mapped[str | None] = mapped_column(String(3))
+    created_at: Mapped[dt.datetime] = _now_col()
+
+    client: Mapped[Client] = relationship(back_populates="holdings")
+    valuations: Mapped[list["HoldingValuation"]] = relationship(
+        back_populates="holding",
+        cascade="all, delete-orphan",
+        order_by="HoldingValuation.valuation_date",
+    )
+    images: Mapped[list["HoldingImage"]] = relationship(
+        back_populates="holding",
+        cascade="all, delete-orphan",
+        order_by="(HoldingImage.sort_order, HoldingImage.id)",
+    )
+    advice: Mapped[list["HoldingAdvice"]] = relationship(
+        back_populates="holding", cascade="all, delete-orphan", order_by="HoldingAdvice.advice_date"
+    )
+
+
+class HoldingValuation(Base):
+    """An indicative value of a holding on a date: together they form its value history."""
+
+    __tablename__ = "holding_valuations"
+    __table_args__ = (
+        CheckConstraint("value_minor >= 0", name="value_non_negative"),
+        CheckConstraint("currency ~ '^[A-Z]{3}$'", name="currency_iso"),
+        UniqueConstraint("holding_id", "valuation_date"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    holding_id: Mapped[int] = mapped_column(ForeignKey("holdings.id", ondelete="CASCADE"))
+    valuation_date: Mapped[dt.date] = mapped_column(Date)
+    value_minor: Mapped[int] = mapped_column(BigInteger)
+    currency: Mapped[str] = mapped_column(String(3))
+    method: Mapped[ValuationMethod] = mapped_column(
+        text_enum(ValuationMethod, "method"),
+        default=ValuationMethod.ADVISOR,
+        server_default=ValuationMethod.ADVISOR.value,
+    )
+    note: Mapped[str | None] = mapped_column(Text)
+
+    holding: Mapped[Holding] = relationship(back_populates="valuations")
+
+
+class HoldingImage(Base):
+    """A photo of a holding. ``file_path`` is relative to ``media/holdings/``."""
+
+    __tablename__ = "holding_images"
+    __table_args__ = (
+        CheckConstraint(
+            "left(file_path, 1) <> '/' AND strpos(file_path, '..') = 0", name="file_path_relative"
+        ),
+        Index(
+            "uq_holding_images_one_primary",
+            "holding_id",
+            unique=True,
+            postgresql_where=text("is_primary"),
+        ),
+        Index("ix_holding_images_holding_id", "holding_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    holding_id: Mapped[int] = mapped_column(ForeignKey("holdings.id", ondelete="CASCADE"))
+    file_path: Mapped[str] = mapped_column(String(300))
+    caption: Mapped[str | None] = mapped_column(String(300))
+    sort_order: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"))
+    is_primary: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+
+    holding: Mapped[Holding] = relationship(back_populates="images")
+
+
+class HoldingAdvice(Base):
+    """An advice item for a holding. Open until ``closed_on`` is set."""
+
+    __tablename__ = "holding_advice"
+    __table_args__ = (
+        CheckConstraint("closed_on IS NULL OR closed_on >= advice_date", name="closed_after"),
+        Index("ix_holding_advice_holding_id", "holding_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    holding_id: Mapped[int] = mapped_column(ForeignKey("holdings.id", ondelete="CASCADE"))
+    advice_date: Mapped[dt.date] = mapped_column(Date)
+    advice_type: Mapped[AdviceType] = mapped_column(text_enum(AdviceType, "advice_type"))
+    text: Mapped[str] = mapped_column(Text)
+    closed_on: Mapped[dt.date | None] = mapped_column(Date)
+
+    holding: Mapped[Holding] = relationship(back_populates="advice")

@@ -35,25 +35,33 @@ def test_build_site(session: Session, tmp_path: Path) -> None:
         tests=TestResults(tests=5, failures=0, errors=0, skipped=0),
     )
     index, _ = build_site(session, tmp_path / "site", info, tmp_path / "no_node_modules")
-    html = index.read_text(encoding="utf-8")
+    site = tmp_path / "site"
+    home = index.read_text(encoding="utf-8")
+    market = (site / "markt" / "index.html").read_text(encoding="utf-8")
+    system = (site / "systeem" / "index.html").read_text(encoding="utf-8")
 
-    assert "Carrera RS 2.7 Touring" in html
-    assert "EUR 621,000" in html
-    assert "cannot read an amount from" in html  # failed row is shown with reason
-    assert "<td>19</td><td>result_price</td><td>about thirty thousand</td>" in html
-    assert "https://github.com/example/repo/commit/abcdef1234567" in html
-    assert "fictitious" in html
-    assert "<code>observations</code>" in html
-    assert "feature/x" in html
-    assert (tmp_path / "site" / "_headers").exists()
-    # The header is only the APEX logo; the build line lives in Technical details.
-    header = html[html.index("<header") : html.index("</header>")]
-    assert '<img class="logo" src="apex-logo.svg" alt="APEX Collection Care"' in header
-    assert "Sample data" not in header and "Build" not in header
-    assert (tmp_path / "site" / "apex-logo.svg").read_text(encoding="utf-8").startswith("<svg")
-    theme = (tmp_path / "site" / "apex-thema.css").read_text(encoding="utf-8")
-    assert "--kleur-accent: #1f3a2e" in theme
-    assert '<link rel="stylesheet" href="apex-thema.css">' in html
+    assert "Carrera RS 2.7 Touring" in market
+    assert "\u20ac\u00a0621.000" in market
+    # The developer content moved to /systeem/.
+    assert "cannot read an amount from" in system  # failed row is shown with reason
+    assert "<td>19</td><td>result_price</td><td>about thirty thousand</td>" in system
+    assert "https://github.com/example/repo/commit/abcdef1234567" in system
+    assert "<code>observations</code>" in system
+    assert "feature/x" in system
+    assert (site / "_headers").exists()
+    assert "noindex" in (site / "_headers").read_text(encoding="utf-8")
+    # One stylesheet, the wordmark linking home, the build date and the sample-data badge.
+    header = home[home.index("<header") : home.index("</header>")]
+    assert '<a class="merk" href="./">' in header
+    assert 'src="assets/apex-wordmark.svg"' in header
+    assert "Voorbeelddata" in header
+    assert '<meta name="robots" content="noindex,nofollow">' in home
+    assert '<link rel="stylesheet" href="assets/apex.css">' in home
+    css = (site / "assets" / "apex.css").read_text(encoding="utf-8")
+    assert "--kleur-accent: #1f3a2e" in css
+    assert (site / "assets" / "apex-wordmark.svg").read_text(encoding="utf-8").startswith("<svg")
+    assert "een handelsnaam van Frades BV" in home
+    assert "geen financieel advies" in home
 
 
 def test_build_site_escapes_html(session: Session, tmp_path: Path) -> None:
@@ -62,8 +70,8 @@ def test_build_site_escapes_html(session: Session, tmp_path: Path) -> None:
         "auction_house,make,model\nHouse,<script>alert(1)</script>,Dino\n", encoding="utf-8"
     )
     import_csv(session, path, "Sample (fictitious)")
-    index, _ = build_site(session, tmp_path / "site", BuildInfo(), tmp_path / "none")
-    html = index.read_text(encoding="utf-8")
+    build_site(session, tmp_path / "site", BuildInfo(), tmp_path / "none")
+    html = (tmp_path / "site" / "markt" / "index.html").read_text(encoding="utf-8")
     assert "<script>alert(1)</script>" not in html.lower()
     assert "&lt;script&gt;" in html.lower()
 
@@ -101,121 +109,123 @@ def test_one_page_per_lot_and_none_for_failed_rows(session: Session, tmp_path: P
     assert not any("triumph" in p or "lotus" in p for p in pages)  # the two failed rows
     for page in (site / "lots").glob("*/index.html"):
         html = page.read_text(encoding="utf-8")
-        assert "fictitious" in html
+        assert "fictieve voorbeelddata" in html
         assert "NaN" not in html
-        assert '<link rel="stylesheet" href="../../site.css">' in html
+        assert '<link rel="stylesheet" href="../../assets/apex.css">' in html
+        assert '<a class="merk" href="../../">' in html
         assert "http://" not in html and "https://" not in html.replace(
             "https://example.invalid", ""
         )  # nothing loads from elsewhere; the fixture's own fake lot URL is data
 
 
-def test_dashboard_links_and_prev_next(session: Session, tmp_path: Path) -> None:
+def test_market_links_and_prev_next(session: Session, tmp_path: Path) -> None:
     site = _built_site(session, tmp_path)
-    index = (site / "index.html").read_text(encoding="utf-8")
+    market = (site / "markt" / "index.html").read_text(encoding="utf-8")
     pages = {p.parent.name for p in (site / "lots").glob("*/index.html")}
 
-    linked = re.findall(r'<a class="lot-link" href="lots/([a-z0-9-]+)/">', index)
+    linked = re.findall(r'<a class="lot-link" href="\.\./lots/([a-z0-9-]+)/">', market)
     assert sorted(linked) == sorted(pages)  # every row links to an existing page, once each
 
-    # Prev/next follow the dashboard's default order, i.e. the order of the links.
+    # Prev/next follow the table's default order, i.e. the order of the links.
     for i, slug in enumerate(linked):
         html = (site / "lots" / slug / "index.html").read_text(encoding="utf-8")
         prev = re.search(r'rel="prev" href="\.\./\.\./lots/([a-z0-9-]+)/"', html)
         nxt = re.search(r'rel="next" href="\.\./\.\./lots/([a-z0-9-]+)/"', html)
         assert (prev.group(1) if prev else None) == (linked[i - 1] if i else None)
         assert (nxt.group(1) if nxt else None) == (linked[i + 1] if i + 1 < len(linked) else None)
-        assert 'href="../../#lots-titel"' in html
+        assert 'href="../../markt/#alle-lots"' in html
 
 
 def test_porsche_rs_page(session: Session, tmp_path: Path) -> None:
     site = _built_site(session, tmp_path)
     (page,) = (site / "lots").glob("1973-porsche-911-carrera-rs-2-7-touring-*/index.html")
     html = page.read_text(encoding="utf-8")
-    assert "EUR 621,000" in html
-    assert "EUR 550,000 to EUR 650,000" in html
-    assert "Within the estimate: 13% above the low and 4% below the high estimate" in html
+    eur = "\u20ac\u00a0"
+    assert f"{eur}621.000" in html
+    assert f"{eur}550.000 tot {eur}650.000" in html
+    assert "Binnen de schatting: 13% boven de lage en 4% onder de hoge schatting" in html
     assert '<circle class="prijs-punt"' in html  # the price marker in the range bar
     assert '<rect class="schatting"' in html
     # Other 911s: three EUR sales are plotted with this lot; the USD one is only listed.
     assert "Carrera 4 (964) backdate" in html
-    assert "Sale prices in EUR, this lot highlighted. Not plotted: 1 sale in USD" in html
+    assert "Verkoopprijzen in EUR, dit lot gemarkeerd. Niet getekend: 1 verkoop in USD" in html
     assert html.count('<circle class="punt punt--dit"') == 1
     assert html.count('<circle class="punt"') == 3
-    assert "<title>1972 Porsche 911 2.4 S: EUR 236,900</title>" in html
-    assert "<title>This lot. 1973 Porsche 911 Carrera RS 2.7 Touring: EUR 621,000</title>" in html
-    assert "Lot number</dt><dd>101" in html
-    assert "6 of 6 key facts known" in html
+    assert f"<title>1972 Porsche 911 2.4 S: {eur}236.900</title>" in html
+    assert f"<title>Dit lot. 1973 Porsche 911 Carrera RS 2.7 Touring: {eur}621.000</title>" in html
+    assert "Lotnummer</dt><dd>101" in html
+    assert "6 van 6 kerngegevens" in html
 
 
 def test_withdrawn_and_unknown_lot_pages(session: Session, tmp_path: Path) -> None:
     site = _built_site(session, tmp_path)
     (ferrari,) = (site / "lots").glob("1977-ferrari-308-gtb-*/index.html")
     html = ferrari.read_text(encoding="utf-8")
-    assert "No sale price to compare: the lot was withdrawn." in html
+    assert "Geen verkoopprijs om te vergelijken: het lot werd ingetrokken." in html
+    assert "ingetrokken.." not in html
     assert '<circle class="prijs-punt"' not in html
     # One other 308 GTB sold, but this one has no price: two prices are needed for a chart.
-    assert "No price chart: this lot has no sale price and only one other lot sold in CHF." in html
+    assert (
+        "Geen prijsgrafiek: dit lot heeft geen verkoopprijs en maar \u00e9\u00e9n ander lot "
+        "werd verkocht in CHF." in html
+    )
     assert '<svg class="stippen"' not in html
-    assert "Not applicable" in html
+    assert "Niet van toepassing" in html
 
     (toyota,) = (site / "lots").glob("1968-toyota-2000gt-*/index.html")
-    assert "No comparable lots in the data yet" in toyota.read_text(encoding="utf-8")
+    assert "Nog geen vergelijkbare lots in de gegevens" in toyota.read_text(encoding="utf-8")
 
     (citroen,) = (site / "lots").glob("1971-citroen-ds-21-pallas-*/index.html")
     html = citroen.read_text(encoding="utf-8")
-    assert "No sale price to compare: the result is not known." in html
-    assert "<summary>Source data</summary>" in html
+    assert "Geen verkoopprijs om te vergelijken: het resultaat is niet bekend." in html
+    assert "<summary>Brongegevens</summary>" in html
     assert "<code>make</code></th><td>citroen</td>" in html  # raw value, before normalising
 
 
-def test_dashboard_dot_plot_and_table(session: Session, tmp_path: Path) -> None:
+def test_market_dot_plot_and_table(session: Session, tmp_path: Path) -> None:
     site = _built_site(session, tmp_path)
-    html = (site / "index.html").read_text(encoding="utf-8")
-    assert "Sale price per lot" not in html  # the old per-currency bar chart is gone
+    html = (site / "markt" / "index.html").read_text(encoding="utf-8")
     assert html.count('<li class="stiprij') == 25
-    # The axis fits the data (-50 % to +100 %): every sale is a real dot, no arrows.
+    # The axis fits the data (-50% to +100%): every sale is a real dot, no arrows.
     assert html.count('<span class="stip-punt"') == 25
     assert "stip-pijl" not in html
-    assert [t for t in re.findall(r'class="stip-tick"[^>]*>([^<]+)<', html)] == [
-        "\u221250\u00a0%",
-        "0\u00a0%",
-        "+50\u00a0%",
-        "+100\u00a0%",
+    assert re.findall(r'class="stip-tick"[^>]*>([^<]+)<', html) == [
+        "\u221250%",
+        "0%",
+        "+50%",
+        "+100%",
     ]
     for category in ("below", "within", "above", "onbekend"):
         assert f'<li class="stiprij stiprij--{category}"' in html
     # Grouped, so the category is said in words: above, within, below, then no high estimate.
     groups = re.findall(r'<h4 class="stipgroep-kop">.*?</span>([^<]+?) <span', html)
     assert groups == [
-        "Above the high estimate",
-        "Within the estimate",
-        "Below the low estimate",
-        "No high estimate stated",
+        "Boven de hoge schatting",
+        "Binnen de schatting",
+        "Onder de lage schatting",
+        "Geen hoge schatting vermeld",
     ]
-    assert "Estimate range" in html  # legend
-    assert "Not shown: 5 lots without a sale price and 1 without a low estimate." in html
-    # Highest first within each group: the Defender (+97 %) leads, the M1 (-33 %) closes
+    assert "Niet getoond: 5 lots zonder verkoopprijs en 1 zonder lage schatting." in html
+    # Highest first within each group: the Defender (+97%) leads, the M1 (-33%) closes
     # the below group; the Toyota (no high estimate) is last.
     names = re.findall(r'<span class="stip-naam">([^<]+)</span>', html)
     assert names[0] == "Land Rover Defender \u00b7 2015"
     assert names[-2:] == ["BMW M1 \u00b7 1980", "Toyota 2000GT \u00b7 1968"]
-    # +23 % within and +22 % above sit in different, labelled groups.
-    within = html.index("Within the estimate")
+    # +23% within and +22% above sit in different, labelled groups.
+    within = html.index("Binnen de schatting <span")
     assert html.index("Volkswagen Beetle \u00b7 1967") > within
     assert html.index("Mercedes-Benz 280 SL \u00b7 1970") < within
     assert (
-        "1973 Porsche 911 Carrera RS 2.7 Touring: sold for EUR 621,000; estimate EUR 550,000"
-        in html
+        "1973 Porsche 911 Carrera RS 2.7 Touring: verkocht voor \u20ac\u00a0621.000; "
+        "schatting \u20ac\u00a0550.000" in html
     )
 
     head = re.search(r"<thead>(.*?)</thead>", html, re.S)
     assert head is not None
     labels = re.findall(r'<button type="button" class="sorteer"[^>]*>([^<]+)<', head.group(1))
-    assert labels == ["Lot", "Price", "EUR", "Estimate", "vs est.", "Result", "Sale"]
-    assert 'data-label="vs est." data-sort="12.909091"' in html  # the RS, sortable
-    assert "EUR 550,000\u2013<wbr>650,000" in html
-    assert "No price: the lot was withdrawn" in html  # dash tooltip in vs est.
-    assert "Fully restored" not in html  # restoration now lives on the lot pages
+    assert labels == ["Lot", "Prijs", "In euro", "Schatting", "t.o.v. sch.", "Resultaat", "Veiling"]
+    assert 'data-label="t.o.v. sch." data-sort="12.909091"' in html  # the RS, sortable
+    assert "Geen prijs: het lot werd ingetrokken" in html  # dash tooltip in t.o.v. sch.
 
 
 def test_chart_axis_fits_the_data(session: Session, tmp_path: Path) -> None:
@@ -229,14 +239,14 @@ def test_chart_axis_fits_the_data(session: Session, tmp_path: Path) -> None:
         encoding="utf-8",
     )
     import_csv(session, path, "Edge cases (fictitious)")
-    index, _ = build_site(session, tmp_path / "site", BuildInfo(), tmp_path / "none")
-    html = index.read_text(encoding="utf-8")
-    # +150 % and -70 % widen the axis to -100 % ... +200 %, in steps of 100.
+    build_site(session, tmp_path / "site", BuildInfo(), tmp_path / "none")
+    html = (tmp_path / "site" / "markt" / "index.html").read_text(encoding="utf-8")
+    # +150% and -70% widen the axis to -100% ... +200%, in steps of 100.
     ticks = re.findall(r'class="stip-tick"[^>]*>([^<]+)<', html)
-    assert ticks == ["\u2212100\u00a0%", "0\u00a0%", "+100\u00a0%", "+200\u00a0%"]
-    assert 'class="stip-punt" style="left:83.33%"' in html  # +150 %
-    assert 'class="stip-punt" style="left:10.00%"' in html  # -70 %
-    assert '<span class="stip-waarde">+150\u00a0%</span>' in html
+    assert ticks == ["\u2212100%", "0%", "+100%", "+200%"]
+    assert 'class="stip-punt" style="left:83.33%"' in html  # +150%
+    assert 'class="stip-punt" style="left:10.00%"' in html  # -70%
+    assert '<span class="stip-waarde">+150%</span>' in html
     assert "stiprij--above" in html and "stiprij--below" in html
-    assert "Not shown: 1 without a low estimate." in html  # the high-only estimate
-    assert "No low estimate stated, so the price cannot be compared" in html
+    assert "Niet getoond: 1 zonder lage schatting." in html  # the high-only estimate
+    assert "Geen lage schatting vermeld, dus de prijs kan niet vergeleken worden" in html

@@ -97,7 +97,7 @@ def _pve(price: int | None, low: int | None, high: int | None, **kw: object) -> 
 
 def test_percent_text() -> None:
     assert percent_text(0.129) == "13%"
-    assert percent_text(0.004) == "less than 1%"
+    assert percent_text(0.004) == "minder dan 1%"
     assert percent_text(0.0) == "0%"
     assert percent_text(0.125) == "13%"  # half up, not to even
 
@@ -107,24 +107,24 @@ def test_price_vs_estimate_positions() -> None:
     assert (above.state, above.position, above.summary) == (
         "compared",
         "above",
-        "12% above the high estimate",
+        "12% boven de hoge schatting",
     )
     assert above.above_high == pytest.approx(0.12)
 
     below = _pve(72_00, 80_00, 100_00)
-    assert (below.position, below.summary) == ("below", "10% below the low estimate")
+    assert (below.position, below.summary) == ("below", "10% onder de lage schatting")
 
     # The fixture's Porsche RS: 621k against 550k-650k.
     within = _pve(621_000_00, 550_000_00, 650_000_00)
     assert within.position == "within"
     assert within.above_low == pytest.approx(71 / 550)
     assert within.summary == (
-        "Within the estimate: 13% above the low and 4% below the high estimate"
+        "Binnen de schatting: 13% boven de lage en 4% onder de hoge schatting"
     )
-    assert _pve(80_00, 80_00, 100_00).summary == "At the low estimate"
-    assert _pve(100_00, 80_00, 100_00).summary == "At the high estimate"
-    assert _pve(90_00, 80_00, None).summary == "13% above the low estimate"
-    assert _pve(90_00, None, 100_00).summary == "10% below the high estimate"
+    assert _pve(80_00, 80_00, 100_00).summary == "Op de lage schatting"
+    assert _pve(100_00, 80_00, 100_00).summary == "Op de hoge schatting"
+    assert _pve(90_00, 80_00, None).summary == "13% boven de lage schatting"
+    assert _pve(90_00, None, 100_00).summary == "10% onder de hoge schatting"
 
 
 def test_price_vs_estimate_empty_states() -> None:
@@ -132,7 +132,7 @@ def test_price_vs_estimate_empty_states() -> None:
     assert _pve(50_00, None, None).state == "no_estimate"
     withdrawn = _pve(None, 120_00, 145_00, status=ResultStatus.WITHDRAWN)
     assert (withdrawn.state, withdrawn.position) == ("no_price", None)
-    assert "withdrawn" in withdrawn.summary
+    assert "ingetrokken" in withdrawn.summary
     # A price on a lot that did not sell is not treated as a sale price.
     assert _pve(90_00, 80_00, 100_00, status=ResultStatus.NOT_SOLD).state == "no_price"
 
@@ -223,9 +223,9 @@ def test_timeline_only_uses_dates_in_the_data() -> None:
     )
     events = timeline_events(lot, None)
     assert [(e.label, e.title) for e in events] == [
-        ("1966", "Model year"),
-        ("1967", "First registration"),
-        ("4 Oct 2025", "Sold at auction"),
+        ("1966", "Bouwjaar"),
+        ("1967", "Eerste inschrijving"),
+        ("4 okt. 2025", "Verkocht op veiling"),
     ]
     same_year = _lot(model_year=1966, first_registration_year=1966)
     assert len(timeline_events(same_year, None)) == 1

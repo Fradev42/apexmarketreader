@@ -1,0 +1,359 @@
+"""The shared page layout and the building blocks every page uses.
+
+One base layout (:func:`page`): the top bar with the APEX wordmark (top left, links home),
+the main navigation with the active page marked, a "Voorbeelddata" badge and the build
+date; then the content; then the footer with the trade name, the disclaimer and the
+version. Plus: KPI tiles, signed deltas (sign + arrow + colour, never colour alone), the
+photo slot with its branded placeholder, the value-over-time chart (server-rendered SVG
+with a data table fallback) and allocation bars.
+
+All visible text is Dutch. Styling lives in one stylesheet, ``assets/apex.css``, built
+from ``static/apex-thema.css`` (brand tokens) + ``static/app.css`` (layout and
+components) + ``static/markt.css`` (market charts and tables).
+"""
+
+import datetime as dt
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass
+from html import escape
+
+from apex_market_reader import __version__, nl
+
+WORDMARK_FILE = "assets/apex-wordmark.svg"  # the APEX letters of the official logo
+MONOGRAM_FILE = "assets/apex-monogram.svg"  # its "A", for the favicon
+STYLESHEET = "assets/apex.css"
+# The wordmark's viewBox is 174.37 x 40.36.
+WORDMARK_WIDTH, WORDMARK_HEIGHT = 174, 40
+
+NAV = (
+    ("overzicht", "Overzicht", ""),
+    ("klanten", "Klanten", "klanten/"),
+    ("markt", "Markt", "markt/"),
+    ("systeem", "Systeem", "systeem/"),
+)
+TRADE_NAME = "APEX Collection Care — een handelsnaam van Frades BV"
+DISCLAIMER = "Waarderingen zijn indicatief en vormen geen financieel advies."
+
+
+@dataclass(frozen=True)
+class Chrome:
+    """What the top bar and footer show; the same on every page of one build."""
+
+    built_at: dt.datetime
+    commit: str | None = None
+    sample_data: bool = True  # shows the "Voorbeelddata" badge
+    fonts: tuple[str, ...] = ()  # stylesheet hrefs of the self-hosted web fonts
+
+
+def _topbar(root: str, active: str, chrome: Chrome) -> str:
+    items = []
+    for key, label, href in NAV:
+        current = ' aria-current="page"' if key == active else ""
+        items.append(f'<li><a href="{f"{root}{href}" or "./"}"{current}>{label}</a></li>')
+    badge = (
+        '<span class="badge badge--voorbeeld" title="Alle klanten, wagens en prijzen op deze '
+        'site zijn verzonnen.">Voorbeelddata</span>'
+        if chrome.sample_data
+        else ""
+    )
+    built = chrome.built_at.date()
+    return f"""<header class="topbalk">
+<div class="wrap topbalk-in">
+<a class="merk" href="{root or "./"}"><img src="{root}{WORDMARK_FILE}"
+  alt="APEX — naar het overzicht" width="{WORDMARK_WIDTH}" height="{WORDMARK_HEIGHT}"></a>
+<nav class="hoofdmenu" aria-label="Hoofdmenu"><ul>{"".join(items)}</ul></nav>
+<p class="topbalk-meta">{badge}<span class="bouwdatum">Bijgewerkt
+<time datetime="{built.isoformat()}">{nl.date(built)}</time></span></p>
+</div>
+</header>"""
+
+
+def _footer(chrome: Chrome) -> str:
+    commit = f" · commit <code>{escape(chrome.commit[:7])}</code>" if chrome.commit else ""
+    sample = (
+        " Alle klanten, wagens, waarderingen en veilingresultaten op deze site zijn "
+        "fictieve voorbeelddata."
+        if chrome.sample_data
+        else ""
+    )
+    return f"""<footer class="voet">
+<div class="wrap voet-in">
+<p class="voet-naam">{escape(TRADE_NAME)}</p>
+<p>{DISCLAIMER}{sample}</p>
+<p class="voet-versie">Versie {escape(__version__)}{commit} · gebouwd
+{nl.date(chrome.built_at.date())}</p>
+</div>
+</footer>"""
+
+
+def page(
+    title: str,
+    body: str,
+    *,
+    root: str,
+    active: str,
+    chrome: Chrome,
+    script: str = "",
+    description: str = "",
+) -> str:
+    """A complete HTML page on the shared layout. ``root`` leads back to the site root
+    (``""``, ``"../"``, ``"../../"``), so the site works from any folder."""
+    fonts = "".join(
+        f'<link rel="stylesheet" href="{escape(root + href)}">\n' for href in chrome.fonts
+    )
+    js = f"<script>{script}</script>\n" if script else ""
+    meta = f'<meta name="description" content="{escape(description)}">\n' if description else ""
+    return f"""<!doctype html>
+<html lang="nl-BE"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+{meta}<title>{escape(title)} · APEX Collection Care</title>
+<link rel="icon" href="{root}{MONOGRAM_FILE}" type="image/svg+xml">
+{fonts}<link rel="stylesheet" href="{root}{STYLESHEET}">
+</head>
+<body>
+<a class="naar-inhoud" href="#inhoud">Naar de inhoud</a>
+{_topbar(root, active, chrome)}
+<main id="inhoud">
+{body}
+</main>
+{_footer(chrome)}
+{js}</body></html>
+"""
+
+
+# --------------------------------------------------------------------------- small blocks
+
+
+def badge(text: str, kind: str, title: str = "") -> str:
+    """A label; the word itself carries the meaning, the colour only supports it."""
+    t = f' title="{escape(title)}"' if title else ""
+    return f'<span class="badge badge--{kind}"{t}>{escape(text)}</span>'
+
+
+def delta(minor: int | None, pct: float | None, *, stacked: bool = False) -> str:
+    """``▲ +€ 20.000 (+32%)`` in green or ``▼ \u2212€ 2.500 (\u22128%)`` in bordeaux. The sign and
+    the arrow say it without colour; zero gets no arrow."""
+    if minor is None:
+        return '<span class="delta delta--leeg">niet te berekenen</span>'
+    if nl.whole_units(abs(minor), "EUR") == 0:
+        kind, arrow = "nul", ""
+    else:
+        kind, arrow = ("plus", "▲") if minor > 0 else ("min", "▼")
+    mark = f'<span class="delta-pijl" aria-hidden="true">{arrow}</span> ' if arrow else ""
+    pct_cls = "delta-pct delta-pct--onder" if stacked else "delta-pct"
+    pct_text = (
+        f' <span class="{pct_cls}">({nl.signed_percent(pct)})</span>' if pct is not None else ""
+    )
+    return f'<span class="delta delta--{kind}">{mark}{nl.signed_eur(minor)}{pct_text}</span>'
+
+
+def kpi(label: str, figure: str, sub: str = "", *, figure_class: str = "") -> str:
+    cls = f"kpi-getal {figure_class}".strip()
+    sub_html = f'<div class="kpi-sub">{sub}</div>' if sub else ""
+    return (
+        f'<div class="kaart kpi"><h3 class="kpi-label">{label}</h3>'
+        f'<p class="{cls}">{figure}</p>{sub_html}</div>'
+    )
+
+
+def converted_note(text: str = "omgerekend, indicatief") -> str:
+    return f'<span class="omgerekend">{escape(text)}</span>'
+
+
+# --------------------------------------------------------------------------- photos
+
+# A generic two-door car in fine lines (no particular make or model), 3:2 like the photos.
+_CAR = (
+    '<svg class="foto-silhouet" viewBox="0 0 300 200" aria-hidden="true" focusable="false">'
+    '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" '
+    'stroke-linecap="round">'
+    '<path d="M38 126c0-9 6-15 20-17l34-5c14-15 32-24 58-25 27-1 47 7 64 24l29 4c13 2 '
+    '21 9 21 19v6c0 4-3 6-7 6h-17"/>'
+    '<path d="M64 138H45c-4 0-7-2-7-6v-6"/>'
+    '<path d="M104 138h92"/>'
+    '<path d="M100 104c14-13 30-19 50-19 21 0 36 6 50 19z"/>'
+    '<path d="M150 85v19"/>'
+    '<circle cx="84" cy="138" r="18"/><circle cx="84" cy="138" r="7"/>'
+    '<circle cx="216" cy="138" r="18"/><circle cx="216" cy="138" r="7"/>'
+    '<path d="M30 160h240" stroke-width="1"/>'
+    "</g></svg>"
+)
+
+
+def photo(
+    src: str | None,
+    alt: str,
+    name: str,
+    *,
+    size: str = "",
+    eager: bool = False,
+) -> str:
+    """A 3:2 photo slot. Without a photo: the branded placeholder (a fine-line car and
+    the make and model in Caslon), never a broken image."""
+    cls = f"foto foto--{size}" if size else "foto"
+    if src:
+        loading = "eager" if eager else "lazy"
+        return (
+            f'<div class="{cls}"><img src="{escape(src)}" alt="{escape(alt)}" '
+            f'loading="{loading}" decoding="async" width="1200" height="800"></div>'
+        )
+    return (
+        f'<div class="{cls} foto--leeg" role="img" aria-label="Nog geen foto van '
+        f'{escape(alt)}">{_CAR}<span class="foto-naam" aria-hidden="true">{escape(name)}'
+        "</span></div>"
+    )
+
+
+# --------------------------------------------------------------------------- charts
+
+
+def _nice_step(span: float, ticks: int = 4) -> int:
+    raw = max(span / ticks, 1)
+    magnitude = 10 ** math.floor(math.log10(raw))
+    for factor in (1, 2, 2.5, 5, 10):
+        if raw <= factor * magnitude:
+            return int(factor * magnitude)
+    return int(10 * magnitude)  # pragma: no cover
+
+
+def _axis_eur(whole: int) -> str:
+    if abs(whole) >= 1_000_000:
+        m = f"{whole / 1_000_000:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+        return f"€{nl.NBSP}{m}{nl.NBSP}mln"
+    if abs(whole) >= 10_000:
+        return f"€{nl.NBSP}{nl.number(whole // 1000)}k"
+    return f"€{nl.NBSP}{nl.number(whole)}"
+
+
+@dataclass(frozen=True)
+class _Frame:
+    width: int
+    height: int
+    left: int
+    right: int
+    top: int
+    bottom: int
+    font: int
+
+
+_WIDE = _Frame(820, 340, 96, 24, 20, 44, 18)
+_NARROW = _Frame(360, 300, 70, 14, 16, 40, 15)
+
+
+def _line_svg(
+    points: Sequence[tuple[dt.date, int]], frame: _Frame, title: str, desc: str, ident: str
+) -> str:
+    f = frame
+    days = [p[0].toordinal() for p in points]
+    values = [nl.whole_units(p[1], "EUR") for p in points]
+    d0, d1 = min(days), max(days)
+    if d0 == d1:
+        d0, d1 = d0 - 30, d1 + 30
+    lo, hi = min(values), max(values)
+    step = _nice_step((hi - lo) or max(hi, 1))
+    y0 = max(0, math.floor(lo / step) * step)
+    y1 = math.ceil(hi / step) * step
+    if y1 == y0:
+        y1 = y0 + step
+    pw, ph = f.width - f.left - f.right, f.height - f.top - f.bottom
+
+    def x(day: int) -> float:
+        return f.left + (day - d0) / (d1 - d0) * pw
+
+    def y(v: float) -> float:
+        return f.top + (1 - (v - y0) / (y1 - y0)) * ph
+
+    grid = []
+    for v in range(int(y0), int(y1) + 1, step):
+        yy = y(v)
+        grid.append(
+            f'<line class="raster" x1="{f.left}" x2="{f.width - f.right}" y1="{yy:.1f}" '
+            f'y2="{yy:.1f}"/><text class="as-tekst" x="{f.left - 10}" y="{yy + f.font / 3:.1f}" '
+            f'text-anchor="end">{_axis_eur(v)}</text>'
+        )
+    first_year, last_year = dt.date.fromordinal(d0).year, dt.date.fromordinal(d1).year
+    years = list(range(first_year + 1, last_year + 1))
+    every = 1 if len(years) <= (6 if f is _WIDE else 3) else 2
+    for n, year in enumerate(years):
+        day = dt.date(year, 1, 1).toordinal()
+        if n % every or not d0 <= day <= d1:
+            continue
+        xx = x(day)
+        grid.append(
+            f'<line class="raster raster--x" x1="{xx:.1f}" x2="{xx:.1f}" y1="{f.top}" '
+            f'y2="{f.height - f.bottom}"/><text class="as-tekst" x="{xx:.1f}" '
+            f'y="{f.height - f.bottom + f.font + 8}" text-anchor="middle">{year}</text>'
+        )
+    # A step line: a value holds until the next valuation (carried forward).
+    path = [f"M{x(days[0]):.1f},{y(values[0]):.1f}"]
+    for i in range(1, len(points)):
+        path.append(f"H{x(days[i]):.1f}V{y(values[i]):.1f}")
+    dots = "".join(
+        f'<circle class="lijn-punt" cx="{x(dd):.1f}" cy="{y(v):.1f}" r="3.5"/>'
+        for dd, v in zip(days, values, strict=True)
+    )
+    last_x, last_y = x(days[-1]), y(values[-1])
+    end_label = (
+        f'<text class="lijn-label" x="{last_x - 6:.1f}" y="{last_y - 12:.1f}" '
+        f'text-anchor="end">{nl.eur(points[-1][1])}</text>'
+    )
+    return f"""<svg class="lijngrafiek" viewBox="0 0 {f.width} {f.height}" role="img"
+  aria-labelledby="{ident}-t {ident}-d" style="--letter:{f.font}px">
+<title id="{ident}-t">{escape(title)}</title><desc id="{ident}-d">{escape(desc)}</desc>
+{"".join(grid)}
+<line class="as-lijn" x1="{f.left}" x2="{f.width - f.right}" y1="{f.height - f.bottom}"
+  y2="{f.height - f.bottom}"/>
+<path class="lijn" d="{"".join(path)}"/>{dots}{end_label}
+</svg>"""
+
+
+def value_chart(
+    points: Sequence[tuple[dt.date, int]],
+    *,
+    title: str,
+    ident: str,
+    table_caption: str,
+    note: str = "",
+) -> str:
+    """Value over time as a step line (each value holds until the next one), with a
+    wide and a narrow drawing (CSS shows one) and the numbers in a table below."""
+    if not points:
+        return '<p class="leeg-blok">Nog geen waarderingen.</p>'
+    first, last = points[0], points[-1]
+    desc = (
+        f"Van {nl.eur(first[1])} op {nl.date(first[0])} naar {nl.eur(last[1])} op "
+        f"{nl.date(last[0])}, {len(points)} meetpunten."
+    )
+    rows = "".join(
+        f'<tr><td>{nl.date(d)}</td><td class="bedrag">{nl.eur(v)}</td></tr>' for d, v in points
+    )
+    note_html = f'<p class="grafiek-noot">{note}</p>' if note else ""
+    return f"""<figure class="lijnfiguur">
+<div class="grafiek-breed">{_line_svg(points, _WIDE, title, desc, ident + "-b")}</div>
+<div class="grafiek-smal">{_line_svg(points, _NARROW, title, desc, ident + "-s")}</div>
+<figcaption class="visueel-verborgen">{escape(desc)}</figcaption>
+</figure>
+{note_html}
+<details class="cijfers"><summary>Toon de cijfers</summary>
+<div class="tabel-wrap"><table class="tabel tabel--cijfers"><caption class="visueel-verborgen">
+{escape(table_caption)}</caption><thead><tr><th scope="col">Datum</th>
+<th scope="col" class="bedrag">Indicatieve waarde</th></tr></thead><tbody>{rows}</tbody>
+</table></div></details>"""
+
+
+def allocation_bars(rows: Sequence[tuple[str, int, int]], label: str) -> str:
+    """Horizontal bars: (name, value in EUR cents, whole percent). The percentage and
+    the amount are written next to every bar."""
+    if not rows:
+        return '<p class="leeg-blok">Geen waarden om te verdelen.</p>'
+    items = "".join(
+        f'<li class="verdeling-rij"><span class="verdeling-naam">{escape(name)}</span>'
+        f'<span class="verdeling-waarde"><strong>{pct}%</strong> '
+        f'<span class="zacht">{nl.eur(minor)}</span></span>'
+        f'<span class="verdeling-spoor" aria-hidden="true"><span class="verdeling-vulling" '
+        f'style="width:{pct}%"></span></span></li>'
+        for name, minor, pct in rows
+    )
+    return f'<ul class="verdeling" aria-label="{escape(label)}">{items}</ul>'

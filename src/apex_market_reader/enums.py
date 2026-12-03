@@ -157,3 +157,27 @@ class Assessor(StrEnum):
     SOURCE = "source"
     APEX = "apex"
     THIRD_PARTY = "third_party"
+
+
+# --------------------------------------------------------------------------- client portfolios
+
+
+class HoldingStatus(StrEnum):
+    """Where a car in a client's collection stands (shown in Dutch on the pages)."""
+
+    IN_COLLECTION = "in_collection"
+    FOR_SALE = "for_sale"
+    SOLD = "sold"
+
+
+class ValuationMethod(StrEnum):
+    """How an indicative value was arrived at. Only advisor valuations exist for now."""
+
+    ADVISOR = "advisor"
+
+
+class AdviceType(StrEnum):
+    KEEP = "keep"
+    PLAN_MAINTENANCE = "plan_maintenance"
+    CONSIDER_SELLING = "consider_selling"
+    ACQUISITION_OPPORTUNITY = "acquisition_opportunity"

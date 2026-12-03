@@ -200,6 +200,25 @@ The plan:
 
 Neither is computed yet.
 
+## Client portfolios (migration 0004)
+
+Five tables hold the client collections shown on the portfolio pages. They are loaded with
+`apex-mr import-clients <file.json>` (format in `clients.py`); the repository only contains
+fictitious sample clients.
+
+| Table | Holds | Notes |
+|---|---|---|
+| `clients` | `slug` (unique), `display_name`, `region`, `advisor_note`, `fictitious` | `fictitious` defaults to false; the site build refuses non-fictitious clients unless `APEX_ALLOW_PRIVATE_CLIENT_PAGES` is set |
+| `holdings` | one car of a client: make, model, variant, model year, chassis number, mileage, matching numbers, restoration, condition notes, acquisition (date, amount, currency), `status` (`in_collection`, `for_sale`, `sold`), sale (date, amount, currency) | `slug` unique per client; sale fields only when `status = 'sold'`; index on `(make, model)` for comparables |
+| `holding_valuations` | indicative value on a date, currency, `method` (`advisor`), note | one per car and date |
+| `holding_images` | photo file name inside `media/holdings/<client>/<holding>/`, caption, order, `is_primary` | relative path without `..`; at most one primary photo per car (partial unique index) |
+| `holding_advice` | date, `advice_type` (`keep`, `plan_maintenance`, `consider_selling`, `acquisition_opportunity`), text, `closed_on` | open while `closed_on` is NULL |
+
+Money follows the rest of the schema: `BIGINT` minor units plus an ISO currency. Deleting a
+client deletes its holdings, and a holding its valuations, photos and advice. Comparable
+market sales are not stored: they are selected from `observations` at build time (same make
+and model, model year within three years, sold, most recent first).
+
 ## Mapping from the first schema (migration 0002)
 
 The first schema already covered part of this, so migration 0002 renames and extends it

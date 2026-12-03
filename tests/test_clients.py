@@ -1,0 +1,175 @@
+"""Importing client collections and building their pages (database tests)."""
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from apex_market_reader.clients import ClientFileError, import_clients, read_client_file
+from apex_market_reader.fx import load_rates
+from apex_market_reader.importer import import_csv
+from apex_market_reader.models import Client, Holding, HoldingValuation
+from apex_market_reader.portfolio import PrivateClientDataError
+from apex_market_reader.site import BuildInfo, build_site
+from tests.conftest import FIXTURES, ROOT, SAMPLE_CSV
+
+SAMPLE_CLIENTS = FIXTURES / "sample_clients.json"
+ECB_2025 = ROOT / "data" / "fx" / "ecb-eurofxref-2025.csv"
+
+
+def _count(session: Session, model: type) -> int:
+    return session.scalar(select(func.count()).select_from(model)) or 0
+
+
+def test_sample_file_is_fictitious_and_valid() -> None:
+    data = read_client_file(SAMPLE_CLIENTS)
+    assert [len(c.holdings) for c in data.clients] == [8, 4]
+    assert all(c.fictitious for c in data.clients)
+    for client in data.clients:
+        for h in client.holdings:
+            assert 4 <= len(h.valuations) <= 8
+            assert h.chassis_number is None or h.chassis_number.startswith("VOORBEELD")
+
+
+def test_import_is_idempotent(session: Session) -> None:
+    first = import_clients(session, SAMPLE_CLIENTS)
+    assert (first.clients_created, first.clients_updated, first.holdings) == (2, 0, 12)
+    counts = (_count(session, Client), _count(session, Holding), _count(session, HoldingValuation))
+    second = import_clients(session, SAMPLE_CLIENTS)
+    assert (second.clients_created, second.clients_updated) == (0, 2)
+    assert (
+        _count(session, Client),
+        _count(session, Holding),
+        _count(session, HoldingValuation),
+    ) == counts
+
+
+SALE = {"date": "2025-01-01", "price": 1, "currency": "EUR"}
+
+
+def _write(tmp_path: Path, client: dict) -> Path:
+    path = tmp_path / "clients.json"
+    path.write_text(json.dumps({"clients": [client]}), encoding="utf-8")
+    return path
+
+
+def _client(**kw: object) -> dict:
+    return {"slug": "klant-x", "display_name": "Klant X", "fictitious": True, **kw}
+
+
+@pytest.mark.parametrize(
+    ("client", "message"),
+    [
+        ({"slug": "klant-x", "display_name": "X"}, "fictitious"),  # the flag is required
+        (_client(slug="Klant X"), "slug"),
+        (_client(holdings=[{"make": "A", "model": "B", "images": [{"file": "../x.jpg"}]}]), "file"),
+        (_client(holdings=[{"make": "A", "model": "B", "sold": SALE}]), "status is 'sold'"),
+    ],
+)
+def test_invalid_files_are_refused(tmp_path: Path, client: dict, message: str) -> None:
+    with pytest.raises(ClientFileError, match=message):
+        read_client_file(_write(tmp_path, client))
+
+
+# --------------------------------------------------------------------------- pages
+
+
+def _build(session: Session, tmp_path: Path, **kw: object) -> Path:
+    site = tmp_path / "site"
+    build_site(session, site, BuildInfo(), tmp_path / "no_node_modules", **kw)  # type: ignore[arg-type]
+    return site
+
+
+def test_every_page_builds_with_the_logo_link(session: Session, tmp_path: Path) -> None:
+    import_csv(session, SAMPLE_CSV, "Sample (fictitious)")
+    load_rates(session, ECB_2025)
+    import_clients(session, SAMPLE_CLIENTS)
+    site = _build(session, tmp_path, media_dir=tmp_path / "no_media")
+
+    pages = sorted(p.relative_to(site).as_posix() for p in site.rglob("index.html"))
+    expected_top = ["index.html", "klanten/index.html", "markt/index.html", "systeem/index.html"]
+    assert set(expected_top) <= set(pages)
+    portfolios = [p for p in pages if re.fullmatch(r"klanten/[^/]+/index.html", p)]
+    holdings = [p for p in pages if re.fullmatch(r"klanten/[^/]+/[^/]+/index.html", p)]
+    assert len(portfolios) == 2 and len(holdings) == 12
+    assert len([p for p in pages if p.startswith("lots/")]) == 31
+
+    active = {"index.html": "Overzicht", "klanten": "Klanten", "markt": "Markt"}
+    active |= {"systeem": "Systeem", "lots": "Markt"}
+    for rel in pages:
+        html = (site / rel).read_text(encoding="utf-8")
+        depth = rel.count("/")
+        root = "../" * depth or "./"
+        assert f'<a class="merk" href="{root}">' in html, rel
+        assert '<meta name="robots" content="noindex,nofollow">' in html, rel
+        assert "geen financieel advies" in html, rel
+        current = re.search(r'<a href="[^"]*" aria-current="page">([^<]+)</a>', html)
+        key = rel.split("/")[0]
+        assert current is not None and current.group(1) == active[key], rel
+
+
+def test_portfolio_page(session: Session, tmp_path: Path) -> None:
+    import_csv(session, SAMPLE_CSV, "Sample (fictitious)")
+    load_rates(session, ECB_2025)
+    import_clients(session, SAMPLE_CLIENTS)
+    site = _build(session, tmp_path, media_dir=tmp_path / "no_media")
+    html = (site / "klanten/klant-a-collectie-leie/index.html").read_text(encoding="utf-8")
+    assert "Fictieve voorbeeldklant" in html
+    assert "€\u00a0608.500" in html  # total indicative value
+    assert "omgerekend, indicatief" in html  # the Jaguar was bought in GBP
+    assert '<svg class="lijngrafiek' in html and "<title" in html and "<desc" in html
+    assert "<details" in html  # the chart's data table
+    assert "Verdeling per merk" in html and "Verdeling per periode" in html
+    assert 'id="bezit-tabel"' in html and 'id="bezit-kaarten"' in html
+    assert "Adviezen" in html
+
+    jaguar = next((site / "klanten/klant-a-collectie-leie").glob("1965-jaguar-e-type*/index.html"))
+    detail = jaguar.read_text(encoding="utf-8")
+    assert "GBP\u00a082.500" in detail and "omgerekend, indicatief" in detail
+    assert "Vergelijkbare verkopen" in detail
+    assert "← Terug naar Klant A" in detail
+    assert "foto--leeg" in detail  # no photo in the repository: the placeholder
+
+
+def test_photos_are_copied_and_missing_ones_fall_back(session: Session, tmp_path: Path) -> None:
+    holding = {
+        "slug": "porsche",
+        "make": "Porsche",
+        "model": "911",
+        "model_year": 1987,
+        "valuations": [{"date": "2025-11-15", "value": 80000}],
+        "images": [
+            {"file": "voorkant.jpg", "caption": "Voorkant", "primary": True},
+            {"file": "ontbreekt.jpg"},
+        ],
+    }
+    import_clients(session, _write(tmp_path, _client(holdings=[holding])))
+    media = tmp_path / "media"
+    photo_dir = media / "holdings" / "klant-x" / "porsche"
+    photo_dir.mkdir(parents=True)
+    (photo_dir / "voorkant.jpg").write_bytes(b"jpeg")
+    site = _build(session, tmp_path, media_dir=media)
+
+    assert (site / "media/holdings/klant-x/porsche/voorkant.jpg").read_bytes() == b"jpeg"
+    assert not (site / "media/holdings/klant-x/porsche/ontbreekt.jpg").exists()
+    html = (site / "klanten/klant-x/porsche/index.html").read_text(encoding="utf-8")
+    assert '<img src="../../../media/holdings/klant-x/porsche/voorkant.jpg"' in html
+    assert "ontbreekt.jpg" not in html
+    card = (site / "klanten/klant-x/index.html").read_text(encoding="utf-8")
+    assert 'src="../../media/holdings/klant-x/porsche/voorkant.jpg"' in card
+    assert 'loading="lazy"' in card
+
+
+def test_build_refuses_real_client_data(session: Session, tmp_path: Path) -> None:
+    import_clients(session, _write(tmp_path, _client(fictitious=False)))
+    with pytest.raises(PrivateClientDataError):
+        _build(session, tmp_path, environ={})
+    assert not (tmp_path / "site" / "klanten").exists()  # nothing written
+
+    site = _build(session, tmp_path, environ={"APEX_ALLOW_PRIVATE_CLIENT_PAGES": "1"})
+    html = (site / "klanten/klant-x/index.html").read_text(encoding="utf-8")
+    assert "Fictieve voorbeeldklant" not in html
+    assert "Voorbeelddata" not in (site / "index.html").read_text(encoding="utf-8")

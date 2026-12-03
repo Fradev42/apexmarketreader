@@ -5,7 +5,10 @@ recent exclusive cars) to support APEX Collection Care. This first version cover
 **auction results**: a normalised data model, a CSV import that keeps every original row,
 and a re-normalise command, so parsing can improve over time without losing source data.
 
-Not included yet: source connectors or scraping, FX conversion, valuation, reports and a frontend.
+It also has a static preview web app (in Dutch) with the market results and **client
+collection portfolios** (value, performance, allocation and advice per car), built from
+fictitious sample data only. Not included yet: source connectors or scraping, and access
+control for real client pages.
 
 ## Stack
 
@@ -100,40 +103,92 @@ the tests, ruff and the sample import, then renders a static status report with
 - each deploy also gets its own fixed URL, listed in the run summary on GitHub
 - `main`: `https://apex-market-reader.pages.dev`
 
-The page is a static dashboard, generated at build time (no backend): key figures
-(lots, sell-through, highest and lowest sale, how often matching numbers are known), a
-"sale price vs estimate" dot plot and a results chart, the lots table with sorting, search
-and filters (plain JS inlined in the page), a data-quality section, and a collapsed
-technical section (tests, lint, schema). It only contains the fictitious sample data and
-says so at the top.
+The site is generated at build time (no backend, no framework), in Dutch, in the APEX
+Collection Care house style (see [DESIGN.md](DESIGN.md)). Every page shares one layout
+(`layout.py`): the APEX wordmark linking to the overview, the menu *Overzicht · Klanten ·
+Markt · Systeem*, a *Voorbeelddata* badge while all client data is fictitious, the build
+date, and a footer with the trade name and the disclaimer that valuations are indicative and
+not financial advice. One stylesheet (`assets/apex.css`, built from `static/apex-thema.css`,
+`static/app.css` and `static/markt.css`); fonts are self-hosted; no tracking, no CDN, no
+images from the web. Every page works without JavaScript; the little JS there is (table
+sorting and filters, the cards/table toggle) only adds to it. All pages carry
+`noindex,nofollow` and `_headers` sends `X-Robots-Tag: noindex`.
 
-The dot plot puts every sale on one shared axis from −30 % to +30 %, as the sale price
-relative to its own low estimate: `vs_low_pct = (price / estimate_low − 1) × 100`,
-with the estimate range drawn as a grey band from 0 to `(estimate_high / estimate_low − 1)
-× 100`. Price and estimate are always in the lot's own currency, so lots in different
-currencies compare without any FX. Values beyond the axis sit at its edge with an arrow and
-their real value. The same figure is the table's *vs est.* column; both come from
-`vs_estimate()` in `dashboard.py`. Lots without a sale price or a low estimate are not
-plotted and show a dash. The table has six columns (lot, price, estimate, vs est., result,
-sale); mileage, matching numbers and restoration are on the lot pages. Clicking anywhere on
-a row opens the lot's page.
+| Page | Contents |
+|---|---|
+| `/` | Overview: introduction, market key figures (lots, sale rate, median result in EUR, last sale), recent results as cards with a "vs estimate" badge, link to the clients |
+| `/klanten/` | One card per client: indicative value, result since purchase, number of cars |
+| `/klanten/<client>/` | Portfolio: key figures (indicative value, acquisition cost, unrealised result, cars, best performer), value over time, allocation by marque and by era, the cars as cards or a sortable table, open advice |
+| `/klanten/<client>/<car>/` | One car: photos, key facts, value history, comparable market sales (source and date), advice history |
+| `/markt/` | Market results: key figures, sale price vs estimate, all lots with thumbnail, search and filters |
+| `/lots/<slug>/` | One market lot: price vs estimate, completeness, timeline, comparable lots, raw source row |
+| `/systeem/` | Developer status: build, tests, lint, data quality, failed rows, exchange rates, schema |
 
-Every normalised lot also gets its own page at `lots/<slug>/` (rows that failed validation
-have none), linked from the make in the lots table. It shows the key facts, the price against
-the pre-sale estimate (a range bar plus "13% above the low and 4% below the high estimate"),
-how complete the record is, a timeline of only the dates in the data, other lots of the same
-make and model (with a dot plot when their prices share a currency), originality and
-condition, and the raw source row in a collapsed section. Previous/next links follow the
-dashboard's default order (make, model, year). The slug is
+Charts are inline SVG rendered on the server, with a title, a description and the
+underlying figures in a collapsed table. Amounts are shown as `€ 1.234.567` and dates as
+`3 december 2026` (`nl.py`).
+
+**Currency.** Prices in another currency get an EUR equivalent at the stored ECB reference
+rate of their own date (`load-fx`, at most a week old); such figures are marked
+*omgerekend, indicatief* and the original amount is shown next to them. No rate is fetched
+from the web: an amount without a stored rate is left out of the totals and the page says
+so (the sample rates cover 2025 only).
+
+The dot plot on `/markt/` puts every sale on one shared axis as the sale price relative to
+its own low estimate: `vs_low_pct = (price / estimate_low − 1) × 100`, with the estimate
+range drawn as a grey band. Price and estimate are always in the lot's own currency. The
+same figure is the table's *t.o.v. sch.* column (`vs_estimate()` in `dashboard.py`).
+
+Every normalised lot gets its own page at `lots/<slug>/`. The slug is
 `<year>-<make>-<model>-<variant>-<first 8 hex chars of the raw row's content hash>`, e.g.
 `1971-citroen-ds-21-pallas-10d978c8`: it depends only on the source row, so it stays the same
-on every fresh CI build (database ids do not). On a collision a longer part of the hash is
-used. Page data is prepared in `src/apex_market_reader/lot_detail.py`.
+on every fresh CI build. Page data is prepared in `lot_detail.py`.
 
-No exchange rates are stored yet, so prices are never converted: the highest and lowest
-sale are compared in EUR only (lots sold in EUR, or with a stored
-`result_price_eur_minor`), and the dot plot compares each sale only with its own estimate.
-Figures are derived in `src/apex_market_reader/dashboard.py`. Pages URLs are public; put the project behind Cloudflare Access if that matters.
+Pages URLs are public; put the project behind Cloudflare Access if that matters.
+
+## Client portfolios
+
+Clients and their cars are loaded from a JSON file (format in the docstring of
+`src/apex_market_reader/clients.py`; full example: `tests/fixtures/sample_clients.json`):
+
+```bash
+uv run apex-mr import-clients tests/fixtures/sample_clients.json
+```
+
+The file is the source of truth for the clients it lists: running it again updates each
+client (by `slug`) and replaces its cars, valuations, photos and advice. Amounts are whole
+units of their currency.
+
+- **Add a client:** add an object to `clients` with a `slug` (lower case, digits and
+  hyphens), `display_name`, `region`, `advisor_note` and `fictitious`.
+- **Add a car:** add an object to the client's `holdings` with at least `make` and `model`;
+  usually also `model_year`, `acquisition` (date, price, currency), `valuations` (date,
+  value) and `advice` (date, type `keep` / `plan_maintenance` / `consider_selling` /
+  `acquisition_opportunity`, text, optional `closed_on`). A sold car has `status: "sold"`
+  and a `sold` amount. Its slug is derived from year, make, model and variant unless given.
+- **Add a photo:** put the file in
+  `media/holdings/<client slug>/<holding slug>/` (e.g.
+  `media/holdings/klant-a-collectie-leie/1987-porsche-911-carrera-3-2/voorkant.jpg`) and
+  list it in the car's `images` (`{"file": "voorkant.jpg", "caption": "…", "primary":
+  true}`). Use landscape photos, ideally 3:2 and about 1200×800 px; they are cropped to 3:2.
+  `build-site` copies only listed files that exist (`--media` to use another folder); a car
+  without a photo, and every market lot, shows the branded placeholder instead.
+
+Portfolio figures (`portfolio.py`): the indicative value is the sum of the latest valuation
+of every car still held; the unrealised result is value minus acquisition price over the
+cars that have both; a valuation counts until the next one (carry-forward) and a sold car
+drops out on its sale date; allocation percentages always add up to 100. Comparable market
+sales are lots of the same make and model (optionally variant), model year within three
+years, sold with a price, most recent first.
+
+**Privacy.** The preview is public. The repository and its builds contain **only
+fictitious client data**: invented names (*Klant A — Collectie Leie*), no addresses, chassis
+numbers like `VOORBEELD-0001`, no photos of real cars. Never commit real client names,
+addresses, chassis numbers or photos (`media/holdings/` holds only a README). Every
+client must say `"fictitious": true|false`; `build-site` refuses to build (exit code 3,
+nothing written) when any client is not fictitious, unless
+`APEX_ALLOW_PRIVATE_CLIENT_PAGES=1` is set, which is meant only for private, unpublished
+builds.
 
 One-off setup in GitHub (Settings → Secrets and variables → Actions → New repository secret):
 
@@ -171,7 +226,11 @@ Full description, the mapping from the first schema and the reasons for each cho
 sources ──< raw_documents ──── observations >── vehicles >── taxonomy_nodes
                                  ├──< observation_attributes
                                  └──< price_changes
-fx_rates, cpi_index (reference tables, empty for now)
+fx_rates, cpi_index (reference tables)
+
+clients ──< holdings ──< holding_valuations
+                     ├──< holding_images
+                     └──< holding_advice
 ```
 
 - **`sources`**: where data comes from, with its type, how it is accessed and when its
@@ -186,6 +245,10 @@ fx_rates, cpi_index (reference tables, empty for now)
   generation > variant > trim with stable keys.
 - **`price_changes`**, **`fx_rates`**, **`cpi_index`**: listing price history, and the
   reference data for converting prices to all-in EUR and real EUR later.
+
+- **`clients`**, **`holdings`**, **`holding_valuations`**, **`holding_images`**,
+  **`holding_advice`** (migration 0004): client collections for the portfolio pages; see
+  *Client portfolios* above.
 
 Money is `BIGINT` minor units plus a currency. Vocabularies are `VARCHAR` with `CHECK`
 constraints. "Unknown" is explicit. No personal data about sellers, bidders or owners is
@@ -216,8 +279,14 @@ src/apex_market_reader/
   api.py             FastAPI app (/health)
   dashboard.py       figures for the dashboard (sell-through, completeness, …)
   lot_detail.py      data for the lot pages (slugs, price vs estimate, comparables, …)
-  site.py            static dashboard and lot pages for preview deploys
-  static/apex-thema.css  APEX theme (see DESIGN.md)
+  clients.py         import-clients: JSON format and loader
+  portfolio.py       portfolio figures, comparables, privacy guard
+  nl.py              Dutch labels, € amounts and dates
+  layout.py          shared page layout, photo slot, SVG charts
+  client_pages.py    overview, client, portfolio and car pages
+  site.py            build_site: market, lot and system pages, assets, media
+  static/            apex-thema.css (theme), app.css, markt.css, logo SVGs
+media/holdings/      photos per client and car (none in the repository)
 migrations/          Alembic
 tests/               pytest (unit + Postgres integration), fixtures/
 docs/csv-import.md   CSV format

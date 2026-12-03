@@ -14,7 +14,8 @@ from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from apex_market_reader.dashboard import LotRow, format_date, format_money
+from apex_market_reader import nl
+from apex_market_reader.dashboard import LotRow
 from apex_market_reader.enums import RestorationStatus, ResultStatus, TriState
 from apex_market_reader.models import Observation, RawDocument
 
@@ -82,10 +83,10 @@ def assign_slugs(items: Sequence[tuple[int, str, str]]) -> dict[int, str]:
 
 
 def percent_text(share: float) -> str:
-    """``0.129`` -> ``13%``; tiny non-zero differences read ``less than 1%``."""
+    """``0.129`` -> ``13%``; tiny non-zero differences read ``minder dan 1%``."""
     pct = math.floor(share * 100 + 0.5)  # half up: 12.5% reads 13%, as people expect
     if pct == 0 and share > 0:
-        return "less than 1%"
+        return "minder dan 1%"
     return f"{pct}%"
 
 
@@ -118,44 +119,46 @@ def price_vs_estimate(row: LotRow) -> PriceVsEstimate:
         )
 
     if price is None and not has_estimate:
-        return make("nothing", None, "No estimate or sale price in the data.")
+        return make("nothing", None, "Geen schatting of verkoopprijs in de gegevens.")
     if price is None:
         why = {
-            ResultStatus.NOT_SOLD: "the lot was not sold",
-            ResultStatus.WITHDRAWN: "the lot was withdrawn",
-            ResultStatus.FOR_SALE: "it is still for sale",
-            ResultStatus.UNKNOWN: "the result is not known",
-        }.get(row.result, "no price is stated")
-        return make("no_price", None, f"No sale price to compare: {why}.")
+            ResultStatus.NOT_SOLD: "het lot werd niet verkocht",
+            ResultStatus.WITHDRAWN: "het lot werd ingetrokken",
+            ResultStatus.FOR_SALE: "het staat nog te koop",
+            ResultStatus.UNKNOWN: "het resultaat is niet bekend",
+        }.get(row.result, "er is geen prijs vermeld")
+        return make("no_price", None, f"Geen verkoopprijs om te vergelijken: {why}.")
     if not has_estimate:
-        return make("no_estimate", None, "No estimate in the data, so there is nothing to compare.")
+        return make(
+            "no_estimate", None, "Geen schatting in de gegevens, dus niets om mee te vergelijken."
+        )
 
     if hi is not None and price > hi:
         return make(
-            "compared", "above", f"{percent_text((price - hi) / hi)} above the high estimate"
+            "compared", "above", f"{percent_text((price - hi) / hi)} boven de hoge schatting"
         )
     if lo is not None and price < lo:
         return make(
-            "compared", "below", f"{percent_text((lo - price) / lo)} below the low estimate"
+            "compared", "below", f"{percent_text((lo - price) / lo)} onder de lage schatting"
         )
     if lo is not None and hi is not None:
         if price == lo:
-            text = "At the low estimate"
+            text = "Op de lage schatting"
         elif price == hi:
-            text = "At the high estimate"
+            text = "Op de hoge schatting"
         else:
             text = (
-                f"Within the estimate: {percent_text((price - lo) / lo)} above the low and "
-                f"{percent_text((hi - price) / hi)} below the high estimate"
+                f"Binnen de schatting: {percent_text((price - lo) / lo)} boven de lage en "
+                f"{percent_text((hi - price) / hi)} onder de hoge schatting"
             )
         return make("compared", "within", text)
     # Only one bound is stated and the price does not fall outside it.
     if lo is not None:
         return make(
-            "compared", "above", f"{percent_text((price - lo) / lo)} above the low estimate"
+            "compared", "above", f"{percent_text((price - lo) / lo)} boven de lage schatting"
         )
     assert hi is not None
-    return make("compared", "below", f"{percent_text((hi - price) / hi)} below the high estimate")
+    return make("compared", "below", f"{percent_text((hi - price) / hi)} onder de hoge schatting")
 
 
 # --------------------------------------------------------------------------- completeness
@@ -195,13 +198,13 @@ def lot_completeness(lot: Observation) -> LotCompleteness:
 
     sold = lot.status in (ResultStatus.SOLD, ResultStatus.SOLD_AFTER_SALE)
     if lot.status in (ResultStatus.NOT_SOLD, ResultStatus.WITHDRAWN):
-        price = FieldCheck("Sale price", NOT_APPLICABLE, "the lot did not sell")
+        price = FieldCheck("Verkoopprijs", NOT_APPLICABLE, "het lot werd niet verkocht")
     elif lot.status is ResultStatus.FOR_SALE:
-        price = FieldCheck("Sale price", NOT_APPLICABLE, "still for sale")
+        price = FieldCheck("Verkoopprijs", NOT_APPLICABLE, "staat nog te koop")
     elif sold:
-        price = check("Sale price", lot.price_amount_minor is not None)
+        price = check("Verkoopprijs", lot.price_amount_minor is not None)
     else:
-        price = check("Sale price", False, "the result is not known")
+        price = check("Verkoopprijs", False, "het resultaat is niet bekend")
     history = any(
         (
             lot.number_of_owners is not None,
@@ -213,13 +216,13 @@ def lot_completeness(lot: Observation) -> LotCompleteness:
         [
             price,
             check(
-                "Estimate",
+                "Schatting",
                 lot.estimate_low_minor is not None or lot.estimate_high_minor is not None,
             ),
-            check("Mileage", lot.mileage_value is not None),
+            check("Kilometerstand", lot.mileage_value is not None),
             check("Matching numbers", lot.matching_numbers is not TriState.UNKNOWN),
-            check("Restoration status", lot.restoration_status is not RestorationStatus.UNKNOWN),
-            check("History", history, "owners, provenance or documentation"),
+            check("Restauratiestatus", lot.restoration_status is not RestorationStatus.UNKNOWN),
+            check("Historiek", history, "eigenaars, herkomst of documentatie"),
         ]
     )
 
@@ -263,7 +266,7 @@ def comparables(row: LotRow, rows: Sequence[LotRow]) -> Comparables:
 @dataclass(frozen=True)
 class TimelineEvent:
     when: dt.date  # for ordering only
-    label: str  # what the date shows, e.g. "1973" or "12 Apr 2025"
+    label: str  # what the date shows, e.g. "1973" or "12 apr. 2025"
     title: str
     note: str = ""
 
@@ -272,39 +275,37 @@ def timeline_events(lot: Observation, raw: RawDocument | None) -> list[TimelineE
     """Only dates that are in the data: model year, first registration, sale, import."""
     events: list[TimelineEvent] = []
     if lot.model_year:
-        events.append(
-            TimelineEvent(dt.date(lot.model_year, 1, 1), str(lot.model_year), "Model year")
-        )
+        events.append(TimelineEvent(dt.date(lot.model_year, 1, 1), str(lot.model_year), "Bouwjaar"))
     if lot.first_registration_year and lot.first_registration_year != lot.model_year:
         events.append(
             TimelineEvent(
                 dt.date(lot.first_registration_year, 1, 2),
                 str(lot.first_registration_year),
-                "First registration",
+                "Eerste inschrijving",
             )
         )
     if lot.event_date:
         title = {
-            ResultStatus.SOLD: "Sold at auction",
-            ResultStatus.NOT_SOLD: "Offered at auction, not sold",
-            ResultStatus.WITHDRAWN: "Auction (withdrawn before the sale)",
-            ResultStatus.SOLD_AFTER_SALE: "Auction (sold afterwards, date not stated)",
-        }.get(lot.status, "Auction")
+            ResultStatus.SOLD: "Verkocht op veiling",
+            ResultStatus.NOT_SOLD: "Geveild, niet verkocht",
+            ResultStatus.WITHDRAWN: "Veiling (ingetrokken voor de verkoop)",
+            ResultStatus.SOLD_AFTER_SALE: "Veiling (nadien verkocht, datum niet vermeld)",
+        }.get(lot.status, "Veiling")
         events.append(
-            TimelineEvent(lot.event_date, format_date(lot.event_date), title, lot.sale_name or "")
+            TimelineEvent(lot.event_date, nl.short_date(lot.event_date), title, lot.sale_name or "")
         )
     if raw is not None and raw.fetched_at is not None:
         day = raw.fetched_at.date()
-        events.append(TimelineEvent(day, format_date(day), "Added to APEX Market Reader"))
+        events.append(TimelineEvent(day, nl.short_date(day), "Opgenomen in APEX Market Reader"))
     return sorted(events, key=lambda e: e.when)
 
 
 def money_range(low: int | None, high: int | None, currency: str | None) -> str:
-    """``EUR 550,000 to EUR 650,000``; one bound alone is labelled; empty if neither."""
+    """``€ 550.000 tot € 650.000``; one bound alone is labelled; empty if neither."""
     if low is not None and high is not None:
-        return f"{format_money(low, currency)} to {format_money(high, currency)}"
+        return f"{nl.money(low, currency)} tot {nl.money(high, currency)}"
     if low is not None:
-        return f"from {format_money(low, currency)}"
+        return f"vanaf {nl.money(low, currency)}"
     if high is not None:
-        return f"up to {format_money(high, currency)}"
+        return f"tot {nl.money(high, currency)}"
     return ""

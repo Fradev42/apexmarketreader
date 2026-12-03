@@ -105,8 +105,8 @@ def test_to_eur_minor_rounds_half_up() -> None:
 
 
 def test_whole_eur_and_axis() -> None:
-    assert whole_eur(1_002_674_49) == "EUR 1,002,674"
-    assert whole_eur(1_002_674_50) == "EUR 1,002,675"
+    assert whole_eur(1_002_674_49) == "\u20ac\u00a01.002.674"
+    assert whole_eur(1_002_674_50) == "\u20ac\u00a01.002.675"
     assert whole_eur(None) == ""
     axis = VsAxis.fit([-33.0, 97.0])
     assert (axis.low, axis.high, axis.ticks) == (-50, 100, [-50, 0, 50, 100])
@@ -130,7 +130,7 @@ def test_every_sale_is_converted_and_ranked(converted) -> None:
     assert ex.highest is not None and ex.highest.title == "Toyota 2000GT"
     assert ex.highest.currency == "USD" and ex.highest.fx is not None
     assert ex.highest.fx.source == ECB_SOURCE
-    assert whole_eur(ex.highest.price_eur_minor) == "EUR 1,002,674"
+    assert whole_eur(ex.highest.price_eur_minor) == "\u20ac\u00a01.002.674"
     assert ex.total_eur_minor // 100 == 6_630_407
     native = [r for r in rows if r.currency == "EUR" and r.price_eur_minor is not None]
     assert all(r.fx is None for r in native)  # EUR prices are never "converted"
@@ -149,5 +149,5 @@ def test_share_above_and_coverage(converted) -> None:
     assert (share.above, share.compared) == (5, 24)
     assert round(share.share * 100) == 21
     line = coverage_line(converted, dt.datetime(2026, 12, 3, tzinfo=dt.UTC))
-    assert line.startswith("5 auctions \u00b7 31 lots \u00b7 25 Jan \u2013 4 Oct 2025")
-    assert line.endswith("data updated 3 Dec 2026")
+    assert line.startswith("5 veilingen \u00b7 31 lots \u00b7 25 jan. \u2013 4 okt. 2025")
+    assert line.endswith("gegevens bijgewerkt 3 december 2026")

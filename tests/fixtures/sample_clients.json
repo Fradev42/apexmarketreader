@@ -1,0 +1,731 @@
+{
+  "_comment": "FICTITIOUS SAMPLE DATA. Every client, region note, car, chassis number, price and valuation in this file is invented for tests and previews. Amounts are whole units of the stated currency. Load with: apex-mr import-clients tests/fixtures/sample_clients.json",
+  "clients": [
+    {
+      "slug": "klant-a-collectie-leie",
+      "display_name": "Klant A — Collectie Leie",
+      "region": "Oost-Vlaanderen",
+      "fictitious": true,
+      "advisor_note": "Fictieve voorbeeldklant. Collectie van Duitse en Italiaanse sport- en GT-wagens uit 1965–1995, met nadruk op originaliteit. Jaarlijkse waardering in november, tussentijds in mei.",
+      "holdings": [
+        {
+          "make": "Porsche",
+          "model": "911",
+          "variant": "Carrera 3.2",
+          "model_year": 1987,
+          "chassis_number": "VOORBEELD-0001",
+          "mileage": {
+            "value": 118400,
+            "unit": "km"
+          },
+          "matching_numbers": "yes",
+          "restoration_status": "original",
+          "condition_notes": "Goede staat, originele lak op motorkap en deuren.",
+          "acquisition": {
+            "date": "2020-03-12",
+            "price": 62000,
+            "currency": "EUR"
+          },
+          "status": "in_collection",
+          "valuations": [
+            {
+              "date": "2020-03-12",
+              "value": 62000,
+              "note": "Waardering bij aankoop."
+            },
+            {
+              "date": "2022-11-15",
+              "value": 71000
+            },
+            {
+              "date": "2023-11-15",
+              "value": 74000
+            },
+            {
+              "date": "2024-11-15",
+              "value": 76500
+            },
+            {
+              "date": "2025-05-15",
+              "value": 78000
+            },
+            {
+              "date": "2025-11-15",
+              "value": 79500
+            },
+            {
+              "date": "2026-05-15",
+              "value": 81000
+            },
+            {
+              "date": "2026-11-15",
+              "value": 82000
+            }
+          ],
+          "images": [],
+          "advice": [
+            {
+              "date": "2026-11-15",
+              "type": "keep",
+              "text": "Stabiele waarde; geen actie nodig. Volgende waardering over zes maanden."
+            },
+            {
+              "date": "2024-11-15",
+              "type": "plan_maintenance",
+              "text": "Grote beurt en controle van de koppeling vóór het seizoen.",
+              "closed_on": "2025-03-20"
+            }
+          ]
+        },
+        {
+          "make": "Mercedes-Benz",
+          "model": "280 SL",
+          "variant": "Pagoda",
+          "model_year": 1968,
+          "mileage": {
+            "value": 64200,
+            "unit": "mi"
+          },
+          "matching_numbers": "yes",
+          "restoration_status": "fully_restored",
+          "condition_notes": "Volledig gerestaureerd in 2016, met fotodossier.",
+          "acquisition": {
+            "date": "2019-06-04",
+            "price": 88000,
+            "currency": "EUR"
+          },
+          "status": "in_collection",
+          "valuations": [
+            {
+              "date": "2019-06-04",
+              "value": 88000,
+              "note": "Waardering bij aankoop."
+            },
+            {
+              "date": "2022-11-15",
+              "value": 97000
+            },
+            {
+              "date": "2023-11-15",
+              "value": 101000
+            },
+            {
+              "date": "2024-11-15",
+              "value": 104000
+            },
+            {
+              "date": "2025-05-15",
+              "value": 106000
+            },
+            {
+              "date": "2025-11-15",
+              "value": 108500
+            },
+            {
+              "date": "2026-05-15",
+              "value": 110000
+            },
+            {
+              "date": "2026-11-15",
+              "value": 112000
+            }
+          ],
+          "images": [],
+          "advice": [
+            {
+              "date": "2026-05-15",
+              "type": "plan_maintenance",
+              "text": "Hardtop-afdichtingen nakijken; lichte lekkage gemeld."
+            }
+          ]
+        },
+        {
+          "make": "Jaguar",
+          "model": "E-Type",
+          "variant": "Series 1 4.2 Fixed Head Coupé",
+          "model_year": 1965,
+          "mileage": {
+            "value": 41800,
+            "unit": "mi"
+          },
+          "matching_numbers": "yes",
+          "restoration_status": "partially_restored",
+          "acquisition": {
+            "date": "2025-03-14",
+            "price": 82500,
+            "currency": "GBP"
+          },
+          "status": "in_collection",
+          "valuations": [
+            {
+              "date": "2025-03-14",
+              "value": 98500,
+              "note": "Waardering bij aankoop."
+            },
+            {
+              "date": "2025-11-15",
+              "value": 97000
+            },
+            {
+              "date": "2026-05-15",
+              "value": 99500
+            },
+            {
+              "date": "2026-11-15",
+              "value": 101000
+            }
+          ],
+          "images": [],
+          "advice": [
+            {
+              "date": "2025-05-15",
+              "type": "keep",
+              "text": "Recente aankoop; eerst één volledig seizoen rijden en documenteren."
+            }
+          ]
+        },
+        {
+          "make": "Lancia",
+          "model": "Delta",
+          "variant": "HF Integrale Evoluzione",
+          "model_year": 1992,
+          "mileage": {
+            "value": 87300,
+            "unit": "km"
+          },
+          "matching_numbers": "yes",
+          "restoration_status": "original",
+          "acquisition": {
+            "date": "2018-09-21",
+            "price": 48000,
+            "currency": "EUR"
+          },
+          "status": "in_collection",
+          "valuations": [
+            {
+              "date": "2018-09-21",
+              "value": 48000,
+              "note": "Waardering bij aankoop."
+            },
+            {
+              "date": "2022-11-15",
+              "value": 64000
+            },
+            {
+              "date": "2023-11-15",
+              "value": 70000
+            },
+            {
+              "date": "2024-11-15",
+              "value": 74000
+            },
+            {
+              "date": "2025-05-15",
+              "value": 76000
+            },
+            {
+              "date": "2025-11-15",
+              "value": 79000
+            },
+            {
+              "date": "2026-05-15",
+              "value": 80500
+            },
+            {
+              "date": "2026-11-15",
+              "value": 82000
+            }
+          ],
+          "images": [],
+          "advice": [
+            {
+              "date": "2026-11-15",
+              "type": "consider_selling",
+              "text": "Sterke stijging sinds aankoop; verkoop overwegen als de collectie wordt verkleind."
+            }
+          ]
+        },
+        {
+          "make": "BMW",
+          "model": "3.0 CSL",
+          "variant": null,
+          "model_year": 1973,
+          "mileage": {
+            "value": 132000,
+            "unit": "km"
+          },
+          "matching_numbers": "unknown",
+          "restoration_status": "fully_restored",
+          "condition_notes": "Matching numbers niet bevestigd; motornummer nog te laten controleren.",
+          "acquisition": {
+            "date": "2017-11-08",
+            "price": 95000,
+            "currency": "EUR"
+          },
+          "status": "in_collection",
+          "valuations": [
+            {
+              "date": "2017-11-08",
+              "value": 95000,
+              "note": "Waardering bij aankoop."
+            },
+            {
+              "date": "2022-11-15",
+              "value": 110000
+            },
+            {
+              "date": "2023-11-15",
+              "value": 116000
+            },
+            {
+              "date": "2024-11-15",
+              "value": 121000
+            },
+            {
+              "date": "2025-05-15",
+              "value": 122000
+            },
+            {
+              "date": "2025-11-15",
+              "value": 124000
+            },
+            {
+              "date": "2026-05-15",
+              "value": 126000
+            },
+            {
+              "date": "2026-11-15",
+              "value": 128000
+            }
+          ],
+          "images": [],
+          "advice": [
+            {
+              "date": "2025-11-15",
+              "type": "plan_maintenance",
+              "text": "Motornummer laten controleren bij de merkspecialist."
+            }
+          ]
+        },
+        {
+          "make": "Alfa Romeo",
+          "model": "Giulia Sprint GT",
+          "variant": null,
+          "model_year": 1966,
+          "mileage": {
+            "value": 23900,
+            "unit": "km"
+          },
+          "matching_numbers": "no",
+          "restoration_status": "fully_restored",
+          "condition_notes": "Motor vervangen door een correct type uit dezelfde periode.",
+          "acquisition": {
+            "date": "2020-07-02",
+            "price": 41000,
+            "currency": "EUR"
+          },
+          "status": "in_collection",
+          "valuations": [
+            {
+              "date": "2020-07-02",
+              "value": 41000,
+              "note": "Waardering bij aankoop."
+            },
+            {
+              "date": "2022-11-15",
+              "value": 48000
+            },
+            {
+              "date": "2023-11-15",
+              "value": 51000
+            },
+            {
+              "date": "2024-11-15",
+              "value": 53500
+            },
+            {
+              "date": "2025-05-15",
+              "value": 54000
+            },
+            {
+              "date": "2025-11-15",
+              "value": 56000
+            },
+            {
+              "date": "2026-05-15",
+              "value": 57000
+            },
+            {
+              "date": "2026-11-15",
+              "value": 58000
+            }
+          ],
+          "images": [],
+          "advice": []
+        },
+        {
+          "make": "Volkswagen",
+          "model": "Beetle",
+          "variant": "1300",
+          "model_year": 1968,
+          "mileage": {
+            "value": 76500,
+            "unit": "km"
+          },
+          "matching_numbers": "unknown",
+          "restoration_status": "partially_restored",
+          "acquisition": {
+            "date": "2016-04-18",
+            "price": 9500,
+            "currency": "EUR"
+          },
+          "status": "for_sale",
+          "valuations": [
+            {
+              "date": "2016-04-18",
+              "value": 9500,
+              "note": "Waardering bij aankoop."
+            },
+            {
+              "date": "2022-11-15",
+              "value": 13500
+            },
+            {
+              "date": "2023-11-15",
+              "value": 14500
+            },
+            {
+              "date": "2024-11-15",
+              "value": 15000
+            },
+            {
+              "date": "2025-05-15",
+              "value": 15500
+            },
+            {
+              "date": "2025-11-15",
+              "value": 15500
+            },
+            {
+              "date": "2026-05-15",
+              "value": 16000
+            },
+            {
+              "date": "2026-11-15",
+              "value": 16000
+            }
+          ],
+          "images": [],
+          "advice": [
+            {
+              "date": "2026-05-15",
+              "type": "consider_selling",
+              "text": "Past niet meer in de focus van de collectie; te koop gezet via de adviseur."
+            }
+          ]
+        },
+        {
+          "make": "Citroën",
+          "model": "DS 21",
+          "variant": "Pallas",
+          "model_year": 1972,
+          "mileage": {
+            "value": 102000,
+            "unit": "km"
+          },
+          "matching_numbers": "yes",
+          "restoration_status": "original",
+          "condition_notes": "Hydrauliek recent nagekeken; carrosserie met lichte roestplekken aan de dorpels.",
+          "acquisition": {
+            "date": "2022-02-10",
+            "price": 32000,
+            "currency": "EUR"
+          },
+          "status": "in_collection",
+          "valuations": [
+            {
+              "date": "2022-02-10",
+              "value": 32000,
+              "note": "Waardering bij aankoop."
+            },
+            {
+              "date": "2023-11-15",
+              "value": 31500
+            },
+            {
+              "date": "2024-11-15",
+              "value": 30500
+            },
+            {
+              "date": "2025-05-15",
+              "value": 30000
+            },
+            {
+              "date": "2025-11-15",
+              "value": 29500
+            },
+            {
+              "date": "2026-05-15",
+              "value": 29500
+            },
+            {
+              "date": "2026-11-15",
+              "value": 29500
+            }
+          ],
+          "images": [],
+          "advice": [
+            {
+              "date": "2026-11-15",
+              "type": "plan_maintenance",
+              "text": "Dorpels laten behandelen om verdere waardedaling te beperken."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "klant-b-collectie-zwin",
+      "display_name": "Klant B — Collectie Zwin",
+      "region": "West-Vlaanderen",
+      "fictitious": true,
+      "advisor_note": "Fictieve voorbeeldklant. Kleine collectie van youngtimers en recente sportwagens; de eigenaar rijdt ze geregeld.",
+      "holdings": [
+        {
+          "make": "Porsche",
+          "model": "911",
+          "variant": "GT3 RS (997)",
+          "model_year": 2010,
+          "mileage": {
+            "value": 21500,
+            "unit": "km"
+          },
+          "matching_numbers": "yes",
+          "restoration_status": "original",
+          "acquisition": {
+            "date": "2019-02-27",
+            "price": 135000,
+            "currency": "EUR"
+          },
+          "status": "in_collection",
+          "valuations": [
+            {
+              "date": "2019-02-27",
+              "value": 135000,
+              "note": "Waardering bij aankoop."
+            },
+            {
+              "date": "2022-11-15",
+              "value": 185000
+            },
+            {
+              "date": "2023-11-15",
+              "value": 210000
+            },
+            {
+              "date": "2024-11-15",
+              "value": 222000
+            },
+            {
+              "date": "2025-05-15",
+              "value": 225000
+            },
+            {
+              "date": "2025-11-15",
+              "value": 228000
+            },
+            {
+              "date": "2026-05-15",
+              "value": 229000
+            },
+            {
+              "date": "2026-11-15",
+              "value": 230000
+            }
+          ],
+          "images": [],
+          "advice": [
+            {
+              "date": "2026-11-15",
+              "type": "keep",
+              "text": "Lage kilometerstand behouden; weinig rijden blijft de waarde ondersteunen."
+            }
+          ]
+        },
+        {
+          "make": "Land Rover",
+          "model": "Defender",
+          "variant": "110",
+          "model_year": 2014,
+          "mileage": {
+            "value": 68400,
+            "unit": "km"
+          },
+          "matching_numbers": "unknown",
+          "restoration_status": "original",
+          "acquisition": {
+            "date": "2021-06-30",
+            "price": 52000,
+            "currency": "EUR"
+          },
+          "status": "in_collection",
+          "valuations": [
+            {
+              "date": "2021-06-30",
+              "value": 52000,
+              "note": "Waardering bij aankoop."
+            },
+            {
+              "date": "2023-11-15",
+              "value": 54000
+            },
+            {
+              "date": "2024-11-15",
+              "value": 57000
+            },
+            {
+              "date": "2025-05-15",
+              "value": 59000
+            },
+            {
+              "date": "2025-11-15",
+              "value": 60000
+            },
+            {
+              "date": "2026-05-15",
+              "value": 60500
+            },
+            {
+              "date": "2026-11-15",
+              "value": 61000
+            }
+          ],
+          "images": [],
+          "advice": [
+            {
+              "date": "2026-05-15",
+              "type": "plan_maintenance",
+              "text": "Chassis laten conserveren (holteruimtes)."
+            }
+          ]
+        },
+        {
+          "make": "Mercedes-Benz",
+          "model": "190 E",
+          "variant": "2.5-16 Evolution II",
+          "model_year": 1990,
+          "mileage": {
+            "value": 54800,
+            "unit": "km"
+          },
+          "matching_numbers": "yes",
+          "restoration_status": "original",
+          "acquisition": {
+            "date": "2018-05-16",
+            "price": 110000,
+            "currency": "EUR"
+          },
+          "status": "in_collection",
+          "valuations": [
+            {
+              "date": "2018-05-16",
+              "value": 110000,
+              "note": "Waardering bij aankoop."
+            },
+            {
+              "date": "2022-11-15",
+              "value": 150000
+            },
+            {
+              "date": "2023-11-15",
+              "value": 170000
+            },
+            {
+              "date": "2024-11-15",
+              "value": 182000
+            },
+            {
+              "date": "2025-05-15",
+              "value": 186000
+            },
+            {
+              "date": "2025-11-15",
+              "value": 190000
+            },
+            {
+              "date": "2026-05-15",
+              "value": 192000
+            },
+            {
+              "date": "2026-11-15",
+              "value": 195000
+            }
+          ],
+          "images": [],
+          "advice": [
+            {
+              "date": "2026-11-15",
+              "type": "consider_selling",
+              "text": "Waarde ligt ruim boven de aankoopprijs; gedeeltelijke herschikking bespreken."
+            }
+          ]
+        },
+        {
+          "make": "Austin-Healey",
+          "model": "3000",
+          "variant": "Mk III BJ8",
+          "model_year": 1965,
+          "mileage": {
+            "value": 88000,
+            "unit": "mi"
+          },
+          "matching_numbers": "unknown",
+          "restoration_status": "fully_restored",
+          "acquisition": {
+            "date": "2017-09-01",
+            "price": 48000,
+            "currency": "EUR"
+          },
+          "status": "sold",
+          "sold": {
+            "date": "2025-04-26",
+            "price": 63000,
+            "currency": "EUR"
+          },
+          "valuations": [
+            {
+              "date": "2017-09-01",
+              "value": 48000,
+              "note": "Waardering bij aankoop."
+            },
+            {
+              "date": "2021-11-15",
+              "value": 52000
+            },
+            {
+              "date": "2022-11-15",
+              "value": 55000
+            },
+            {
+              "date": "2023-11-15",
+              "value": 58000
+            },
+            {
+              "date": "2024-11-15",
+              "value": 60000
+            }
+          ],
+          "images": [],
+          "advice": [
+            {
+              "date": "2024-11-15",
+              "type": "consider_selling",
+              "text": "Verkopen in het voorjaar 2025; de vraag naar Big Healeys is stabiel.",
+              "closed_on": "2025-04-26"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
