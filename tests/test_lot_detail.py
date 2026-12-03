@@ -96,10 +96,10 @@ def _pve(price: int | None, low: int | None, high: int | None, **kw: object) -> 
 
 
 def test_percent_text() -> None:
-    assert percent_text(0.129) == "13%"
-    assert percent_text(0.004) == "minder dan 1%"
-    assert percent_text(0.0) == "0%"
-    assert percent_text(0.125) == "13%"  # half up, not to even
+    assert percent_text(0.129) == "13\u202f%"
+    assert percent_text(0.004) == "minder dan 1\u202f%"
+    assert percent_text(0.0) == "0\u202f%"
+    assert percent_text(0.125) == "13\u202f%"  # half up, not to even
 
 
 def test_price_vs_estimate_positions() -> None:
@@ -107,24 +107,24 @@ def test_price_vs_estimate_positions() -> None:
     assert (above.state, above.position, above.summary) == (
         "compared",
         "above",
-        "12% boven de hoge schatting",
+        "12\u202f% boven de hoge schatting",
     )
     assert above.above_high == pytest.approx(0.12)
 
     below = _pve(72_00, 80_00, 100_00)
-    assert (below.position, below.summary) == ("below", "10% onder de lage schatting")
+    assert (below.position, below.summary) == ("below", "10\u202f% onder de lage schatting")
 
     # The fixture's Porsche RS: 621k against 550k-650k.
     within = _pve(621_000_00, 550_000_00, 650_000_00)
     assert within.position == "within"
     assert within.above_low == pytest.approx(71 / 550)
     assert within.summary == (
-        "Binnen de schatting: 13% boven de lage en 4% onder de hoge schatting"
+        "Binnen de schatting: 13\u202f% boven de lage en 4\u202f% onder de hoge schatting"
     )
     assert _pve(80_00, 80_00, 100_00).summary == "Op de lage schatting"
     assert _pve(100_00, 80_00, 100_00).summary == "Op de hoge schatting"
-    assert _pve(90_00, 80_00, None).summary == "13% boven de lage schatting"
-    assert _pve(90_00, None, 100_00).summary == "10% onder de hoge schatting"
+    assert _pve(90_00, 80_00, None).summary == "13\u202f% boven de lage schatting"
+    assert _pve(90_00, None, 100_00).summary == "10\u202f% onder de hoge schatting"
 
 
 def test_price_vs_estimate_empty_states() -> None:

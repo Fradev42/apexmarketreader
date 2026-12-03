@@ -7,19 +7,6 @@
 .blok{display:block}
 .nowrap{white-space:nowrap}
 .leeg{color:var(--kleur-tekst-zacht);cursor:help}
-.label{display:inline-block;padding:.05rem .6rem;border:1.5px solid currentColor;
-  border-radius:var(--radius);font-size:max(.9rem,16px);font-weight:600;white-space:nowrap;
-  background:var(--kleur-wit)}
-.label--verkocht{color:var(--kleur-accent)}
-.label--verkocht-vol{color:var(--kleur-op-groen);background:var(--kleur-accent);
-  border-color:var(--kleur-accent)}
-.label--niet-verkocht{color:var(--kleur-accent-2)}
-.label--ingetrokken{color:var(--kleur-tekst-zacht);background:var(--kleur-vlak);
-  border-color:var(--kleur-lijn-sterk)}
-.label--niet,.label--onbekend{color:var(--kleur-tekst-zacht)}
-.label--onbekend{border-style:dashed}
-.label--fout{color:var(--kleur-accent-2)}
-.label--voorbeeld{color:var(--kleur-accent-2);text-transform:uppercase;letter-spacing:.08em}
 .tegels{display:grid;gap:1rem;grid-template-columns:1fr}
 @media (min-width:36em){.tegels{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (min-width:64em){.tegels{grid-template-columns:repeat(4,minmax(0,1fr))}}
@@ -120,7 +107,7 @@
 .tabel--lots .bedrag .blok{font-size:max(.85rem,16px);line-height:1.3}
 .afkap{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tabel--lots .blok{display:block;overflow-wrap:anywhere}
-.tabel--lots .label{white-space:normal;text-align:center;font-size:max(.85rem,16px);padding:.05rem .4rem}
+.tabel--lots .badge{white-space:normal;text-align:center;font-size:max(.85rem,16px);padding:.05rem .4rem}
 .tabel--lots tbody th{font-weight:400}
 .lot-link{color:var(--kleur-tekst);text-decoration:none}
 .lot-link:hover,.lot-link:focus-visible{text-decoration:underline;text-underline-offset:.2em}

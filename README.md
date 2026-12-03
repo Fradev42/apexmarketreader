@@ -96,7 +96,8 @@ uv run ruff check . && uv run ruff format --check .
 npm test
 ```
 
-`npm test` runs the currency script's tests with Node's built-in test runner.
+`npm test` runs the browser scripts' tests (formatting and currency) with Node's built-in
+test runner.
 
 ## Preview deploys (Cloudflare Pages)
 
@@ -112,10 +113,22 @@ the tests, ruff and the sample import, then renders a static status report with
 The site is generated at build time (no backend, no framework), in Dutch, in the APEX
 Collection Care house style (see [DESIGN.md](DESIGN.md)). Every page shares one layout
 (`layout.py`): the APEX wordmark linking to the overview, the menu *Overzicht · Klanten ·
-Markt*, and on the right the *Valuta* selector, a gear button to *Systeem* and a
-*Voorbeelddata* badge while all client data is fictitious, with the exchange-rate disclosure
-beneath. There is no footer (internal tool); version, commit and build time are at the top
-of `/systeem/`. One stylesheet (`assets/apex.css`, built from `static/apex-thema.css`,
+Markt*, and on the right the *Valuta* selector with an ⓘ tooltip (the exchange-rate
+disclosure), a gear button to *Systeem* and a *Voorbeelddata* pill while all client data is
+fictitious; a footer with the brand, *Gegevens tot* (the latest sale or valuation date) and a
+link to *Systeem*. Version, commit and build time are at the top of `/systeem/`. Shared
+components in `layout.py`: `tooltip()` (hover and keyboard focus, Escape closes it),
+`pill()` (a quiet neutral marker) and `badge(text, tone)` (status, tones success / warning /
+error / neutral); none of them has a border or looks clickable. The active tab, the gear
+included, is a bordeaux underline.
+
+**Formatting.** Every number, percentage, date, amount and exchange rate a reader sees comes
+from `formatting.py` (and its JavaScript twin `static/opmaak.js`, checked against the same
+cases in `tests/fixtures/formatting_cases.json`): changes `+15,3 %` / `−4,0 %` (one decimal,
+a narrow no-break space U+202F before `%`, a real minus), shares `87 %`, dates
+`15 nov. 2025` (the long form `15 november 2025` only in tooltips; the month table is
+written out in the code), amounts `€ 1.234.567` (as `Intl.NumberFormat('nl-BE')`), exchange
+rates `1,0737`. One stylesheet (`assets/apex.css`, built from `static/apex-thema.css`,
 `static/app.css` and `static/markt.css`); fonts are self-hosted; no tracking, no CDN, no
 images from the web. Every page works without JavaScript; the little JS there is (table
 sorting and filters, the cards/table toggle) only adds to it. All pages carry
@@ -133,7 +146,7 @@ sorting and filters, the cards/table toggle) only adds to it. All pages carry
 
 Charts are inline SVG rendered on the server, with a title, a description and the
 underlying figures in a collapsed table. Amounts are shown as `€ 1.234.567` and dates as
-`3 december 2026` (`nl.py`).
+`3 dec. 2026` (`formatting.py`).
 
 **Currency.** Every amount on every page goes through one helper (`money.py`), which renders
 `<span class="money" data-amount data-currency data-kind>` with the EUR figure as the main
@@ -299,7 +312,8 @@ src/apex_market_reader/
   lot_detail.py      data for the lot pages (slugs, price vs estimate, comparables, …)
   clients.py         import-clients: JSON format and loader
   portfolio.py       portfolio figures, comparables, privacy guard
-  nl.py              Dutch labels, € amounts and dates
+  nl.py              Dutch labels and plurals
+  formatting.py      every number, percentage, date, amount and rate (twin: static/opmaak.js)
   layout.py          shared page layout, photo slot, SVG charts
   client_pages.py    overview, client, portfolio and car pages
   site.py            build_site: market, lot and system pages, assets, media

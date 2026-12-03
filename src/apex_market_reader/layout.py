@@ -1,10 +1,11 @@
 """The shared page layout and the building blocks every page uses.
 
 One base layout (:func:`page`): the top bar with the APEX wordmark (top left, links home),
-the main navigation with the active page marked and, on the right, the currency selector,
-a gear button to the system page and the "Voorbeelddata" badge, with the exchange-rate
-disclosure beneath; then the content. There is no footer: this is an internal tool, and
-the build details (version, commit, time) are on the system page. Plus: KPI tiles, signed
+the main navigation with the active page marked and, on the right, the currency selector
+with an ⓘ tooltip (the exchange-rate disclosure), a gear button to the system page and the
+"Voorbeelddata" pill; then the content; then a calm footer (brand, data date, Systeem).
+Shared components: the tooltip (:func:`tooltip`), two non-interactive labels
+(:func:`pill`, neutral; :func:`badge`, a status with a tone). Plus: KPI tiles, signed
 deltas (sign + arrow + colour, never colour alone), the photo slot with its branded
 placeholder, the value-over-time chart (server-rendered SVG with a data table fallback)
 and allocation bars.
@@ -20,7 +21,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from html import escape
 
-from apex_market_reader import nl
+from apex_market_reader.formatting import format_date, format_pct, format_pct_change, whole
 from apex_market_reader.money import (
     AGGREGATE,
     aggregate,
@@ -35,6 +36,7 @@ from apex_market_reader.money import (
 WORDMARK_FILE = "assets/apex-wordmark.svg"  # the APEX letters of the official logo
 MONOGRAM_FILE = "assets/apex-monogram.svg"  # its "A", for the favicon
 STYLESHEET = "assets/apex.css"
+FORMAT_SCRIPT = "assets/opmaak.js"  # formatting (twin of formatting.py)
 CURRENCY_SCRIPT = "assets/valuta.js"
 # Runs in <head>, before anything is drawn: marks that JS runs (the currency selector is
 # only shown then) and, when another currency was chosen before, hides the amounts until
@@ -85,13 +87,78 @@ GEAR_ICON = (
 )
 
 
+INFO_ICON = (
+    '<svg class="info-icoon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" '
+    'focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" '
+    'stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6"/>'
+    '<circle cx="12" cy="7.6" r="0.6" fill="currentColor"/></svg>'
+)
+# Tooltips open on hover and on keyboard focus with CSS alone (so without JS too). This
+# adds what CSS cannot: Escape closes them (WCAG 1.4.13) and a tap toggles them on touch.
+TOOLTIP_SCRIPT = (
+    "(function(){var d=document;"
+    "function tips(){return d.querySelectorAll('.tip')}"
+    "d.addEventListener('keydown',function(e){if(e.key==='Escape')tips().forEach(function(t){"
+    "t.removeAttribute('data-open');t.setAttribute('data-dicht','')})});"
+    "d.addEventListener('focusin',function(e){var t=e.target.closest&&e.target.closest('.tip');"
+    "if(t)t.removeAttribute('data-dicht')});"
+    "d.addEventListener('pointerover',function(e){var t=e.target.closest&&"
+    "e.target.closest('.tip');if(t)t.removeAttribute('data-dicht')});"
+    "d.addEventListener('click',function(e){var k=e.target.closest&&e.target.closest('.tip-knop');"
+    "tips().forEach(function(t){if(!k||k.parentNode!==t)t.removeAttribute('data-open')});"
+    "if(k){var t=k.parentNode;t.removeAttribute('data-dicht');"
+    "t.toggleAttribute('data-open')}})})();"
+)
+
+
 @dataclass(frozen=True)
 class Chrome:
-    """What the top bar shows; the same on every page of one build."""
+    """What the top bar and footer show; the same on every page of one build."""
 
     built_at: dt.datetime
-    sample_data: bool = True  # shows the "Voorbeelddata" badge
+    sample_data: bool = True  # shows the "Voorbeelddata" pill
     fonts: tuple[str, ...] = ()  # stylesheet hrefs of the self-hosted web fonts
+    data_until: dt.date | None = None  # the latest sale or valuation date (footer)
+
+
+def tooltip(
+    text: str,
+    *,
+    tip_id: str,
+    label: str = "Meer uitleg",
+    trigger: str = "",
+    align: str = "rechts",
+) -> str:
+    """A small accessible tooltip: a button (the ⓘ icon, or ``trigger`` HTML) described by
+    a ``role="tooltip"`` text. It shows on hover and on keyboard focus, a tap toggles it,
+    Escape closes it. ``align`` ("rechts"/"links") is the edge the bubble lines up with.
+    ``label`` names an icon-only trigger for screen readers."""
+    name = "" if trigger else f' aria-label="{escape(label)}"'
+    kind = " tip-knop--tekst" if trigger else ""
+    return (
+        f'<span class="tip tip--{align}"><button type="button" class="tip-knop{kind}"{name} '
+        f'aria-describedby="{tip_id}">{trigger or INFO_ICON}</button>'
+        f'<span class="tip-tekst" role="tooltip" id="{tip_id}">{escape(text)}</span></span>'
+    )
+
+
+def pill(text: str, title: str = "") -> str:
+    """A quiet, non-interactive marker (``Voorbeelddata``, ``Fictieve voorbeeldklant``):
+    muted text on a soft fill, no border, nothing that looks clickable."""
+    t = f' title="{escape(title)}"' if title else ""
+    return f'<span class="pill pill--neutral"{t}>{escape(text)}</span>'
+
+
+STATUS_TONES = ("success", "warning", "error", "neutral")
+
+
+def badge(text: str, tone: str, title: str = "") -> str:
+    """A status label with a tone (success, warning, error, neutral): a soft fill, no
+    border. The word itself carries the meaning; the colour only supports it."""
+    if tone not in STATUS_TONES:
+        raise ValueError(f"unknown badge tone {tone!r}")
+    t = f' title="{escape(title)}"' if title else ""
+    return f'<span class="badge badge--status badge--{tone}"{t}>{escape(text)}</span>'
 
 
 def _topbar(root: str, active: str, chrome: Chrome) -> str:
@@ -99,12 +166,12 @@ def _topbar(root: str, active: str, chrome: Chrome) -> str:
     for key, label, href in NAV:
         current = ' aria-current="page"' if key == active else ""
         items.append(f'<li><a href="{f"{root}{href}" or "./"}"{current}>{label}</a></li>')
-    badge = (
-        '<span class="badge badge--voorbeeld" title="Alle klanten, wagens en prijzen op deze '
-        'site zijn verzonnen.">Voorbeelddata</span>'
+    sample = (
+        pill("Voorbeelddata", "Alle klanten, wagens en prijzen op deze site zijn verzonnen.")
         if chrome.sample_data
         else ""
     )
+    info = tooltip(disclosure(), tip_id="valuta-uitleg", label="Over de wisselkoers")
     key, label, href = SYSTEM
     current = ' aria-current="page"' if key == active else ""
     gear = (
@@ -116,10 +183,25 @@ def _topbar(root: str, active: str, chrome: Chrome) -> str:
 <a class="merk" href="{root or "./"}"><img src="{root}{WORDMARK_FILE}"
   alt="APEX — naar het overzicht" width="{WORDMARK_WIDTH}" height="{WORDMARK_HEIGHT}"></a>
 <nav class="hoofdmenu" aria-label="Hoofdmenu"><ul>{"".join(items)}</ul></nav>
-<div class="topbalk-meta">{selector()}{gear}{badge}</div>
-<p class="topbalk-koers" id="valuta-uitleg">{escape(disclosure())}</p>
+<div class="topbalk-meta"><div class="valuta-groep">{selector()}{info}</div>{gear}{sample}</div>
 </div>
 </header>"""
+
+
+def _footer(root: str, chrome: Chrome) -> str:
+    until = (
+        f'Gegevens tot <time datetime="{chrome.data_until.isoformat()}">'
+        f"{format_date(chrome.data_until)}</time>"
+        if chrome.data_until
+        else "Nog geen gegevens"
+    )
+    return f"""<footer class="voet">
+<div class="wrap voet-in">
+<a class="voet-merk" href="{root or "./"}"><img src="{root}{WORDMARK_FILE}" alt="APEX"
+  width="{WORDMARK_WIDTH}" height="{WORDMARK_HEIGHT}"><span>Collection Care</span></a>
+<p class="voet-meta"><span>{until}</span><a href="{root}{SYSTEM[2]}">Systeem</a></p>
+</div>
+</footer>"""
 
 
 def page(
@@ -154,7 +236,10 @@ def page(
 <main id="inhoud">
 {body}
 </main>
+{_footer(root, chrome)}
 {rates_script()}
+<script>{TOOLTIP_SCRIPT}</script>
+<script src="{root}{FORMAT_SCRIPT}"></script>
 <script src="{root}{CURRENCY_SCRIPT}"></script>
 {js}</body></html>
 """
@@ -163,25 +248,19 @@ def page(
 # --------------------------------------------------------------------------- small blocks
 
 
-def badge(text: str, kind: str, title: str = "") -> str:
-    """A label; the word itself carries the meaning, the colour only supports it."""
-    t = f' title="{escape(title)}"' if title else ""
-    return f'<span class="badge badge--{kind}"{t}>{escape(text)}</span>'
-
-
 def delta(minor: int | None, pct: float | None, *, stacked: bool = False) -> str:
     """``▲ +€ 20.000 (+32%)`` in green or ``▼ \u2212€ 2.500 (\u22128%)`` in bordeaux. The sign and
     the arrow say it without colour; zero gets no arrow."""
     if minor is None:
         return '<span class="delta delta--leeg">niet te berekenen</span>'
-    if nl.whole_units(abs(minor), "EUR") == 0:
+    if whole(abs(minor), "EUR") == 0:
         kind, arrow = "nul", ""
     else:
         kind, arrow = ("plus", "▲") if minor > 0 else ("min", "▼")
     mark = f'<span class="delta-pijl" aria-hidden="true">{arrow}</span> ' if arrow else ""
     pct_cls = "delta-pct delta-pct--onder" if stacked else "delta-pct"
     pct_text = (
-        f' <span class="{pct_cls}">({nl.signed_percent(pct)})</span>' if pct is not None else ""
+        f' <span class="{pct_cls}">({format_pct_change(pct)})</span>' if pct is not None else ""
     )
     amount = aggregate(minor, signed=True)
     return f'<span class="delta delta--{kind}">{mark}{amount}{pct_text}</span>'
@@ -280,7 +359,7 @@ def _line_svg(
 ) -> str:
     f = frame
     days = [p[0].toordinal() for p in points]
-    values = [nl.whole_units(p[1], "EUR") for p in points]
+    values = [whole(p[1], "EUR") for p in points]
     d0, d1 = min(days), max(days)
     if d0 == d1:
         d0, d1 = d0 - 30, d1 + 30
@@ -362,7 +441,7 @@ def value_chart(
         return '<p class="leeg-blok">Nog geen waarderingen.</p>'
     first, last = points[0], points[-1]
     template = (
-        f"Van {{0}} op {nl.date(first[0])} naar {{1}} op {nl.date(last[0])}, "
+        f"Van {{0}} op {format_date(first[0])} naar {{1}} op {format_date(last[0])}, "
         f"{len(points)} meetpunten."
     )
     amounts = [(first[1], "EUR", AGGREGATE), (last[1], "EUR", AGGREGATE)]
@@ -371,7 +450,8 @@ def value_chart(
         "<figcaption", '<figcaption class="visueel-verborgen"', 1
     )
     rows = "".join(
-        f'<tr><td>{nl.date(d)}</td><td class="bedrag">{aggregate(v)}</td></tr>' for d, v in points
+        f'<tr><td>{format_date(d)}</td><td class="bedrag">{aggregate(v)}</td></tr>'
+        for d, v in points
     )
     note_html = f'<p class="grafiek-noot">{note}</p>' if note else ""
     return f"""<figure class="lijnfiguur">
@@ -394,7 +474,7 @@ def allocation_bars(rows: Sequence[tuple[str, int, int]], label: str) -> str:
         return '<p class="leeg-blok">Geen waarden om te verdelen.</p>'
     items = "".join(
         f'<li class="verdeling-rij"><span class="verdeling-naam">{escape(name)}</span>'
-        f'<span class="verdeling-waarde"><strong>{pct}%</strong> '
+        f'<span class="verdeling-waarde"><strong>{format_pct(pct / 100)}</strong> '
         f'<span class="zacht">{aggregate(minor)}</span></span>'
         f'<span class="verdeling-spoor" aria-hidden="true"><span class="verdeling-vulling" '
         f'style="width:{pct}%"></span></span></li>'

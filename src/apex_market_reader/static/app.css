@@ -12,6 +12,16 @@
   --ruimte-4: 2.5rem;
   --klein: max(0.9rem, 16px);      /* the smallest text size anywhere */
   --kaart-rand: 1px solid var(--kleur-lijn);
+  /* Status badges and pills: soft fills, text at 7:1 or more on its own fill. */
+  --kleur-status-succes: #1f3a2e;        --kleur-status-succes-vlak: #e1eae3;
+  --kleur-status-let-op: #5a3f0c;        --kleur-status-let-op-vlak: #f3e7cc;
+  --kleur-status-fout: #6b1e24;          --kleur-status-fout-vlak: #f2dfdd;
+  --kleur-status-neutraal: #3d3a35;      --kleur-status-neutraal-vlak: #e8e3d8;
+  --kleur-pill-tekst: #4a463f;           --kleur-pill-vlak: #ebe6dc;
+  /* Tooltip bubble, the active-tab line and the footer. */
+  --kleur-tooltip: #1e1e1e;              --kleur-tooltip-tekst: #f7f4ee;
+  --tab-actief: 3px solid var(--kleur-accent-2);
+  --voet-ruimte: 1.75rem;
 }
 
 /* ── Skip link ──────────────────────────────────────────── */
@@ -26,8 +36,8 @@
 .topbalk { background: var(--kleur-wit); border-bottom: var(--kaart-rand); }
 .topbalk-in {
   display: grid; align-items: center; gap: 0 2rem;
-  grid-template-columns: auto 1fr auto; grid-template-areas: "merk menu meta" "koers koers koers";
-  grid-template-rows: minmax(4.25rem, auto) auto;
+  grid-template-columns: auto 1fr auto; grid-template-areas: "merk menu meta";
+  min-height: 4.75rem;
 }
 .merk { grid-area: merk; display: inline-flex; align-items: center; min-height: 3rem; }
 .merk img { width: 7.5rem; height: auto; }
@@ -42,37 +52,64 @@
   color: var(--kleur-tekst); text-decoration: none; font-weight: 600;
   border-bottom: 3px solid transparent;
 }
-.hoofdmenu a:hover { color: var(--kleur-accent); border-bottom-color: var(--kleur-lijn-sterk); }
-/* The active page: bordeaux underline (DESIGN.md) and green text; aria-current says it. */
-.hoofdmenu a[aria-current="page"] { color: var(--kleur-accent); border-bottom-color: var(--kleur-accent-2); }
+.hoofdmenu a:hover { border-bottom-color: var(--kleur-lijn-sterk); }
+/* The active tab, the same for every tab and the gear: a bordeaux underline; the text
+   stays near-black (green is for positive values only). aria-current says it too. */
+.hoofdmenu a[aria-current="page"] { color: var(--kleur-tekst); border-bottom: var(--tab-actief); }
 .topbalk-meta {
   grid-area: meta; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
   gap: 0.25rem 0.9rem; margin: 0; max-width: none; font-size: var(--klein);
   color: var(--kleur-tekst-zacht);
 }
 /* The system page: a gear next to the currency selector, not a menu item. At least 44 px
-   square; the active state matches the menu (green, bordeaux underline). */
+   square; active like every other tab (the bordeaux underline). */
 .systeemknop {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
-  width: max(2.75rem, 44px); height: max(2.75rem, 44px); color: var(--kleur-accent);
-  border-radius: var(--radius); box-shadow: inset 0 -3px 0 transparent;
+  width: max(2.75rem, 44px); height: max(2.75rem, 44px); color: var(--kleur-tekst);
+  border-radius: var(--radius) var(--radius) 0 0; border-bottom: 3px solid transparent;
 }
-.systeemknop:hover { background: var(--kleur-vlak); color: var(--kleur-accent); }
+.systeemknop:hover { background: var(--kleur-vlak); color: var(--kleur-tekst); }
 .systeemknop:focus-visible { outline: 3px solid var(--kleur-focus); outline-offset: 2px; }
-.systeemknop[aria-current="page"] { box-shadow: inset 0 -3px 0 var(--kleur-accent-2); }
+.systeemknop[aria-current="page"] { border-bottom: var(--tab-actief); }
 .tandwiel { width: 1.5rem; height: 1.5rem; }
-/* The exchange-rate disclosure, beneath the selector on every page (with or without JS:
-   the server's EUR figures use the same rate). */
-.topbalk-koers {
-  grid-area: koers; justify-self: end; max-width: none; margin: -0.35rem 0 0.5rem;
-  font-size: var(--klein); line-height: 1.35; color: var(--kleur-tekst-zacht); text-align: right;
+.valuta-groep { display: inline-flex; align-items: center; gap: 0.15rem; }
+
+/* ── Tooltip (shared component, layout.tooltip) ─────────────
+   Opens on hover and on keyboard focus (CSS only, so also without JS); a tap toggles it
+   and Escape closes it (TOOLTIP_SCRIPT). */
+.tip { position: relative; display: inline-flex; align-items: center; }
+.tip-knop {
+  display: inline-flex; align-items: center; justify-content: center; margin: 0; padding: 0;
+  min-width: max(2.75rem, 44px); min-height: max(2.75rem, 44px); border: 0; border-radius: 50%;
+  background: transparent; color: var(--kleur-tekst-zacht); font: inherit; cursor: help;
 }
+.tip-knop:hover { color: var(--kleur-tekst); }
+.tip-knop:focus-visible { outline: 3px solid var(--kleur-focus); outline-offset: -2px; }
+.tip-knop--tekst {
+  min-width: 0; min-height: 1.5rem; padding: 0 0.1rem; border-radius: var(--radius);
+  text-decoration: underline dotted; text-underline-offset: 0.2em; color: inherit;
+}
+.info-icoon { width: 1.25rem; height: 1.25rem; }
+.tip-tekst {
+  position: absolute; top: calc(100% + 0.25rem); z-index: 30; width: max-content;
+  max-width: min(20rem, calc(100vw - 2rem)); padding: 0.6rem 0.8rem; border-radius: var(--radius);
+  background: var(--kleur-tooltip); color: var(--kleur-tooltip-tekst); font-size: var(--klein);
+  font-weight: 400; line-height: 1.4; text-align: left; white-space: normal;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.18); visibility: hidden; opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.tip--rechts .tip-tekst { right: 0; }
+.tip--links .tip-tekst { left: 0; }
+.tip:hover .tip-tekst, .tip:focus-within .tip-tekst, .tip[data-open] .tip-tekst {
+  visibility: visible; opacity: 1;
+}
+.tip[data-dicht] .tip-tekst { visibility: hidden; opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .tip-tekst { transition: none; } }
 @media (max-width: 60em) {
   .topbalk-in {
-    grid-template-columns: auto 1fr; grid-template-areas: "merk meta" "koers koers" "menu menu";
-    grid-template-rows: auto auto auto; padding-top: 0.5rem;
+    grid-template-columns: auto 1fr; grid-template-areas: "merk meta" "menu menu";
+    padding-top: 0.5rem;
   }
-  .topbalk-koers { justify-self: stretch; margin: 0.35rem 0 0.5rem; text-align: left; }
   .hoofdmenu { border-top: var(--kaart-rand); margin-inline: calc(var(--rand) * -1); }
   .hoofdmenu ul {
     flex-wrap: nowrap; overflow-x: auto; padding-inline: calc(var(--rand) - 0.85rem);
@@ -85,9 +122,26 @@
   .hoofdmenu a { padding: 0 0.7rem; }
 }
 
-/* No footer: room below the last section so it does not touch the window edge. */
-main { padding-bottom: var(--ruimte-4); }
+/* ── Footer: sticks to the bottom of the window on short pages ── */
+body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+main { flex: 1 0 auto; padding-bottom: var(--ruimte-4); }
 main:has(> .sectie--vlak:last-child) { background: var(--kleur-vlak); }  /* no two-tone strip */
+.voet { flex: none; background: var(--kleur-wit); border-top: var(--kaart-rand); }
+.voet-in {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 0.75rem 2rem; padding-block: var(--voet-ruimte);
+}
+.voet-merk {
+  display: inline-flex; align-items: baseline; gap: 0.6rem; color: var(--kleur-tekst-zacht);
+  text-decoration: none; min-height: 2.75rem; align-items: center;
+}
+.voet-merk img { width: 4.5rem; height: auto; }
+.voet-merk span { font-family: var(--font-titel); font-size: 1rem; }
+.voet-meta {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1.5rem; margin: 0;
+  max-width: none; color: var(--kleur-tekst-zacht); font-size: var(--klein);
+}
+.voet-meta a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--kleur-tekst); }
 
 /* ── Page heads and sections ────────────────────────────── */
 .held { background: var(--kleur-vlak); border-bottom: var(--kaart-rand); }
@@ -146,26 +200,24 @@ main:has(> .sectie--vlak:last-child) { background: var(--kleur-vlak); }  /* no t
 .kpi-getal-tekst { font-size: 0.85em; }
 .kpi-sub { color: var(--kleur-tekst-zacht); font-size: var(--klein); margin-top: auto; }
 
-/* ── Badges ─────────────────────────────────────────────── */
-.badge {
-  display: inline-block; padding: 0.1rem 0.6rem; border: 1.5px solid currentColor;
-  border-radius: var(--radius); font-size: var(--klein); font-weight: 600; line-height: 1.5;
-  white-space: nowrap; background: var(--kleur-wit); color: var(--kleur-accent);
-  font-family: var(--font-tekst);
+/* ── Pills and status badges: labels, never buttons ──────
+   Two distinct, non-interactive styles. No border, no hover, default cursor: nothing
+   here looks clickable. The word always carries the meaning; colour only supports it. */
+.pill, .badge {
+  display: inline-block; border: 0; font-family: var(--font-tekst); font-size: var(--klein);
+  line-height: 1.45; white-space: nowrap; cursor: default; vertical-align: baseline;
 }
-.badge--voorbeeld { color: var(--kleur-accent-2); letter-spacing: 0.04em; }
-.badge--collectie, .badge--verkocht-vol {
-  background: var(--kleur-accent); color: var(--kleur-op-groen); border-color: var(--kleur-accent);
+/* pill--neutral: a quiet marker (Voorbeelddata, Fictieve voorbeeldklant) */
+.pill--neutral {
+  padding: 0.05rem 0.7rem; border-radius: 999px; font-weight: 500;
+  background: var(--kleur-pill-vlak); color: var(--kleur-pill-tekst);
 }
-.badge--te-koop { color: var(--kleur-accent); }
-.badge--verkocht-weg, .badge--afgerond {
-  color: var(--kleur-tekst-zacht); background: var(--kleur-vlak); border-color: var(--kleur-lijn-sterk);
-}
-.badge--boven { color: var(--kleur-accent); }
-.badge--onder { color: var(--kleur-accent-2); }
-.badge--binnen, .badge--neutraal { color: var(--kleur-tekst-zacht); border-color: var(--kleur-lijn-sterk); }
-.badge--advies { color: var(--kleur-accent); background: var(--kleur-vlak); border-color: var(--kleur-lijn-sterk); }
-.badge--open { color: var(--kleur-accent-2); }
+/* badge--status: a state with a tone (geslaagd, in orde, Verkocht, Te koop, ...) */
+.badge--status { padding: 0.1rem 0.55rem; border-radius: var(--radius); font-weight: 600; }
+.badge--success { background: var(--kleur-status-succes-vlak); color: var(--kleur-status-succes); }
+.badge--warning { background: var(--kleur-status-let-op-vlak); color: var(--kleur-status-let-op); }
+.badge--error { background: var(--kleur-status-fout-vlak); color: var(--kleur-status-fout); }
+.badge--neutral { background: var(--kleur-status-neutraal-vlak); color: var(--kleur-status-neutraal); }
 
 /* ── Deltas: sign + arrow + colour ──────────────────────── */
 .delta { font-weight: 650; white-space: nowrap; }
@@ -299,7 +351,9 @@ main:has(> .sectie--vlak:last-child) { background: var(--kleur-vlak); }  /* no t
   border: 0; background: var(--kleur-wit); color: var(--kleur-accent);
 }
 .weergave-knop + .weergave-knop { border-left: 1.5px solid var(--kleur-accent); }
-.weergave-knop[aria-pressed="true"] { background: var(--kleur-accent); color: var(--kleur-op-groen); text-decoration: underline; text-underline-offset: 0.25em; }
+.weergave-knop[aria-pressed="true"] {
+  background: var(--kleur-vlak); color: var(--kleur-tekst); box-shadow: inset 0 -3px 0 var(--kleur-accent-2);
+}
 .weergave-knop:focus-visible { outline: 3px solid var(--kleur-focus); outline-offset: -3px; }
 .bezit-tabel { margin-top: 1.5rem; }
 .weergave:not([hidden]) ~ * { margin-top: 0; }
@@ -346,16 +400,19 @@ main:has(> .sectie--vlak:last-child) { background: var(--kleur-vlak); }  /* no t
 }
 .bewegers-kop h1 { margin: 0; font-size: clamp(2rem, 1.5rem + 2vw, 2.75rem); }
 .bewegers-sub { margin: 0.25rem 0 0; color: var(--kleur-tekst-zacht); }
+/* Period tabs: the same active style as the main menu (bordeaux underline). */
 .periodes ul {
-  display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0; padding: 0.25rem; list-style: none;
-  background: var(--kleur-wit); border: var(--kaart-rand); border-radius: var(--radius);
+  display: flex; flex-wrap: wrap; gap: 0 0.5rem; margin: 0; padding: 0; list-style: none;
+  border-bottom: var(--kaart-rand);
 }
 .periodes a {
-  display: block; min-height: 2.75rem; padding: 0.55rem 1rem; border-radius: 2px;
-  color: var(--kleur-accent); font-weight: 600; text-decoration: none;
+  display: block; min-height: 2.75rem; padding: 0.55rem 0.85rem; margin-bottom: -1px;
+  color: var(--kleur-tekst); font-weight: 600; text-decoration: none;
+  border-bottom: 3px solid transparent;
 }
-.periodes a:hover { text-decoration: underline; }
-.periodes a[aria-current] { background: var(--kleur-accent); color: var(--kleur-op-groen); }
+.periodes a:hover { border-bottom-color: var(--kleur-lijn-sterk); }
+.periodes a:focus-visible { outline: 3px solid var(--kleur-focus); outline-offset: -3px; }
+.periodes a[aria-current] { border-bottom: var(--tab-actief); }
 .bewegers-basis { margin: 0 0 1rem; color: var(--kleur-tekst-zacht); }
 
 /* Without JS: the 12-month panel, or the panel the URL points to. With JS: data-actief. */
@@ -366,11 +423,11 @@ main:has(> .sectie--vlak:last-child) { background: var(--kleur-vlak); }  /* no t
   display: none;
 }
 .bewegers:not([data-actief]):has(.periode-paneel:target) .periodes a[aria-current] {
-  background: none; color: var(--kleur-accent);
+  border-bottom-color: transparent;
 }
 .bewegers:not([data-actief]):has(#periode-3m:target) .periodes a[href="#periode-3m"],
 .bewegers:not([data-actief]):has(#periode-aankoop:target) .periodes a[href="#periode-aankoop"] {
-  background: var(--kleur-accent); color: var(--kleur-op-groen);
+  border-bottom: var(--tab-actief);
 }
 .bewegers[data-actief="3m"] #periode-3m,
 .bewegers[data-actief="12m"] #periode-12m,
@@ -434,7 +491,7 @@ main:has(> .sectie--vlak:last-child) { background: var(--kleur-vlak); }  /* no t
 /* ── Valuta (currency selector) and amounts ─────────────── */
 .valuta { display: none; align-items: center; gap: 0.5rem; line-height: 1.2; }
 html.js .valuta { display: inline-flex; }
-.valuta label { font-weight: 600; color: var(--kleur-tekst); }
+.valuta label { margin: 0; font-weight: 600; color: var(--kleur-tekst); }  /* centred on the select */
 .valuta select {
   min-height: 2.75rem; padding: 0.35rem 2.1rem 0.35rem 0.75rem; font: inherit; font-size: 1rem;
   font-weight: 600; color: var(--kleur-accent); background-color: var(--kleur-wit);

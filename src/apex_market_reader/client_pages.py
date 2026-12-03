@@ -22,6 +22,7 @@ from apex_market_reader.dashboard import (
     sell_through,
 )
 from apex_market_reader.enums import HoldingStatus, MileageUnit
+from apex_market_reader.formatting import format_date, format_number, format_pct, format_pct_change
 from apex_market_reader.layout import (
     Chrome,
     allocation_bars,
@@ -30,6 +31,7 @@ from apex_market_reader.layout import (
     kpi,
     page,
     photo,
+    pill,
     value_chart,
 )
 from apex_market_reader.models import HoldingAdvice
@@ -48,10 +50,10 @@ from apex_market_reader.portfolio import (
     movers,
 )
 
-STATUS_KIND = {
-    HoldingStatus.IN_COLLECTION: "collectie",
-    HoldingStatus.FOR_SALE: "te-koop",
-    HoldingStatus.SOLD: "verkocht-weg",
+STATUS_KIND = {  # badge tones
+    HoldingStatus.IN_COLLECTION: "success",
+    HoldingStatus.FOR_SALE: "warning",
+    HoldingStatus.SOLD: "neutral",
 }
 
 
@@ -118,7 +120,7 @@ def _holding_photo(
 
 
 def _fictitious_badge(pf: Portfolio) -> str:
-    return badge("Fictieve voorbeeldklant", "voorbeeld") if pf.client.fictitious else ""
+    return pill("Fictieve voorbeeldklant") if pf.client.fictitious else ""
 
 
 def _client_href(pf: Portfolio, root: str) -> str:
@@ -134,12 +136,12 @@ def _vs_badge(row: LotRow) -> str:
     vs = lot_vs_estimate(row)
     if vs.category == ABOVE and row.estimate_high_minor and row.price_minor is not None:
         pct = (row.price_minor - row.estimate_high_minor) * 100 / row.estimate_high_minor
-        return badge(f"{nl.signed_percent(pct)} boven schatting", "boven")
+        return badge(f"{format_pct_change(pct)} boven schatting", "success")
     if vs.category == BELOW and vs.vs_low_pct is not None:
-        return badge(f"{nl.signed_percent(vs.vs_low_pct)} onder schatting", "onder")
+        return badge(f"{format_pct_change(vs.vs_low_pct)} onder schatting", "error")
     if vs.category == WITHIN:
-        return badge("Binnen schatting", "binnen")
-    return badge("Geen volledige schatting", "neutraal")
+        return badge("Binnen schatting", "neutral")
+    return badge("Geen volledige schatting", "neutral")
 
 
 def median_result(rows: Sequence[LotRow]) -> int | None:
@@ -160,14 +162,14 @@ def _result_card(row: LotRow, slug: str | None, root: str) -> str:
     price = money(row.price_minor, row.currency)
     link = f"{root}lots/{slug}/" if slug else None
     heading = f'<a href="{link}">{escape(year + title)}</a>' if link else escape(year + title)
-    where = ", ".join(p for p in (_venue(row.auction_house), nl.short_date(row.sale_date)) if p)
+    where = ", ".join(p for p in (_venue(row.auction_house), format_date(row.sale_date)) if p)
     variant = f'<p class="kaart-variant">{escape(row.variant)}</p>' if row.variant else ""
     return f"""<li class="kaart autokaart">
 {photo(None, f"{year}{title}", title, size="kaart")}
 <div class="autokaart-tekst">
 <h3 class="autokaart-titel">{heading}</h3>{variant}
 <p class="autokaart-bedrag">{price}</p>
-<p class="autokaart-badges">{badge(nl.RESULT_LABELS[row.result], "verkocht-vol")}
+<p class="autokaart-badges">{badge(nl.RESULT_LABELS[row.result], "success")}
 {_vs_badge(row)}</p>
 <p class="kaart-sub">{escape(where)}</p>
 </div></li>"""
@@ -193,7 +195,7 @@ def _pill(m: Mover) -> str:
     arrow, kind = ("\u25b2", "stijging") if up else ("\u25bc", "daling")
     return (
         f'<span class="pil pil--{kind}"><span aria-hidden="true">{arrow}</span> '
-        f"{nl.signed_percent_precise(m.change_pct)}</span>"
+        f"{format_pct_change(m.change_pct)}</span>"
     )
 
 
@@ -207,7 +209,7 @@ def _mover_row(m: Mover, media: Media) -> str:
 <span class="beweger-tekst"><span class="beweger-naam">{escape(_year_title(view))}</span>
 <span class="beweger-klant">{escape(client.display_name)}</span>
 <span class="beweger-van">van {_eur_amount(m.start)} \
-({start_label} {nl.short_date(m.start_date)})</span></span>
+({start_label} {format_date(m.start_date)})</span></span>
 <span class="beweger-cijfers"><span class="beweger-waarde">{_eur_amount(m.end)}</span>
 {_pill(m)}<span class="beweger-euro">{aggregate(m.change_minor, signed=True)}</span></span>
 </a></li>"""
@@ -232,10 +234,10 @@ def _movers_panel(mv: Movers, label: str, media: Media) -> str:
     else:
         basis = (
             "Laatste waardering tegenover de laatste waardering op of v\u00f3\u00f3r "
-            f"{nl.date(mv.period_start)}."
+            f"{format_date(mv.period_start)}."
         )
     change = (
-        f"{aggregate(mv.change_minor, signed=True)} ({nl.signed_percent_precise(mv.change_pct)})"
+        f"{aggregate(mv.change_minor, signed=True)} ({format_pct_change(mv.change_pct)})"
         if mv.change_pct is not None
         else "\u2014"
     )
@@ -323,10 +325,14 @@ def render_home(
     converted = sum(1 for r in rows if r.is_sold and r.price_is_converted)
     kpis = "".join(
         [
-            kpi("Lots in de databank", nl.number(len(rows)), "veilingresultaten, alle uitkomsten"),
+            kpi(
+                "Lots in de databank",
+                format_number(len(rows)),
+                "veilingresultaten, alle uitkomsten",
+            ),
             kpi(
                 "Verkoopratio",
-                nl.percent(st.rate),
+                format_pct(st.rate),
                 f"{st.sold} van {st.offered} aangeboden lots verkocht",
             ),
             kpi(
@@ -337,7 +343,7 @@ def render_home(
             ),
             kpi(
                 "Meest recente verkoop",
-                nl.short_date(last_sale) if last_sale else "—",
+                format_date(last_sale) if last_sale else "—",
                 "datum van de veiling",
                 figure_class="kpi-getal--datum",
             ),
@@ -386,7 +392,7 @@ periode, en de open adviezen per wagen. {escape(clients_line)}.</p></div>
 
 def _client_card(pf: Portfolio) -> str:
     s = pf.summary()
-    last = nl.date(s.last_valuation) if s.last_valuation else "nog geen"
+    last = format_date(s.last_valuation) if s.last_valuation else "nog geen"
     change = delta(s.unrealised_minor if s.compared else None, s.unrealised_pct)
     return f"""<li class="kaart klantkaart">
 <h2 class="klantkaart-titel"><a href="{pf.client.slug}/">{escape(pf.client.display_name)}</a></h2>
@@ -432,7 +438,7 @@ def _holding_card(pf: Portfolio, view: HoldingView, media: Media) -> str:
         value = _eur_amount(view.value, "nog niet gewaardeerd")
         change_label = "Sinds aankoop"
     else:
-        value_label = f"Verkocht op {nl.date(h.sold_date)}" if h.sold_date else "Verkocht"
+        value_label = f"Verkocht op {format_date(h.sold_date)}" if h.sold_date else "Verkocht"
         value = _eur_amount(view.sold)
         change_label = "Gerealiseerd resultaat"
     return f"""<li class="kaart autokaart">
@@ -490,10 +496,10 @@ def _advice_panel(pf: Portfolio) -> str:
         return '<p class="leeg-blok">Geen openstaande adviezen.</p>'
     lis = "".join(
         f"""<li class="advies">
-<p class="advies-kop">{badge(nl.ADVICE_LABELS[a.advice_type], "advies")}
+<p class="advies-kop">{badge(nl.ADVICE_LABELS[a.advice_type], "neutral")}
 <a href="{v.slug}/">{escape(_year_title(v))}</a></p>
 <p class="advies-tekst">{escape(a.text)}</p>
-<p class="kaart-sub"><time datetime="{a.advice_date.isoformat()}">{nl.date(a.advice_date)}
+<p class="kaart-sub"><time datetime="{a.advice_date.isoformat()}">{format_date(a.advice_date)}
 </time></p>
 </li>"""
         for v, a in items
@@ -524,7 +530,7 @@ def _summary_notes(pf: Portfolio) -> str:
 def render_portfolio(pf: Portfolio, media: Media, chrome: Chrome) -> str:
     s = pf.summary()
     c = pf.client
-    last = nl.date(s.last_valuation) if s.last_valuation else "nog geen"
+    last = format_date(s.last_valuation) if s.last_valuation else "nog geen"
     best = (
         kpi(
             "Beste performer",
@@ -643,7 +649,7 @@ def _mileage(view: HoldingView) -> str:
     if h.mileage_value is None or h.mileage_unit is None:
         return '<span class="zacht">niet bekend</span>'
     unit = "km" if h.mileage_unit == MileageUnit.KM else "mijl"
-    return f"{nl.number(h.mileage_value)} {unit}"
+    return f"{format_number(h.mileage_value)} {unit}"
 
 
 def _fact(label: str, value: str) -> str:
@@ -696,7 +702,7 @@ def _comparables_table(view: HoldingView, market: Market) -> str:
             f'<tr><th scope="row">{link}</th><td class="bedrag">{r.year or "—"}</td>'
             f"<td>{escape(_venue(r.auction_house))}"
             f'<span class="blok zacht">{escape(r.location or "")}</span></td>'
-            f"<td>{nl.short_date(r.sale_date)}</td>"
+            f"<td>{format_date(r.sale_date)}</td>"
             f"<td>{escape(nl.RESULT_LABELS[r.result])}</td>"
             f'<td class="bedrag">{money(r.price_minor, r.currency)}</td></tr>'
         )
@@ -718,8 +724,8 @@ def _caption_alt(view: HoldingView, caption: str | None) -> str:
 
 def _advice_state(a: HoldingAdvice) -> str:
     if a.closed_on:
-        return badge("Afgerond " + nl.short_date(a.closed_on), "afgerond")
-    return badge("Open", "open")
+        return badge("Afgerond " + format_date(a.closed_on), "neutral")
+    return badge("Open", "warning")
 
 
 def _advice_history(view: HoldingView) -> str:
@@ -727,8 +733,8 @@ def _advice_history(view: HoldingView) -> str:
     if not items:
         return '<p class="leeg-blok">Nog geen adviezen voor deze wagen.</p>'
     lis = "".join(
-        f"""<li><time datetime="{a.advice_date.isoformat()}">{nl.date(a.advice_date)}</time>
-<p class="advies-kop">{badge(nl.ADVICE_LABELS[a.advice_type], "advies")}
+        f"""<li><time datetime="{a.advice_date.isoformat()}">{format_date(a.advice_date)}</time>
+<p class="advies-kop">{badge(nl.ADVICE_LABELS[a.advice_type], "neutral")}
 {_advice_state(a)}</p>
 <p class="advies-tekst">{escape(a.text)}</p></li>"""
         for a in items
@@ -744,7 +750,7 @@ def render_holding(
     acq = (
         f"{_eur_amount(view.acquisition)}"
         + (
-            f'<span class="blok zacht">op {nl.date(h.acquisition_date)}</span>'
+            f'<span class="blok zacht">op {format_date(h.acquisition_date)}</span>'
             if h.acquisition_date
             else ""
         )
@@ -756,7 +762,7 @@ def render_holding(
             "Indicatieve waarde",
             _eur_amount(view.value, "nog niet gewaardeerd")
             + (
-                f'<span class="blok zacht">waardering van {nl.date(latest.date)}</span>'
+                f'<span class="blok zacht">waardering van {format_date(latest.date)}</span>'
                 if latest
                 else ""
             ),
@@ -766,7 +772,11 @@ def render_holding(
         value_fact = _fact(
             "Verkocht",
             _eur_amount(view.sold)
-            + (f'<span class="blok zacht">op {nl.date(h.sold_date)}</span>' if h.sold_date else ""),
+            + (
+                f'<span class="blok zacht">op {format_date(h.sold_date)}</span>'
+                if h.sold_date
+                else ""
+            ),
         )
         result_fact = _fact("Gerealiseerd resultaat", delta(view.change_minor, view.change_pct))
     facts = "".join(

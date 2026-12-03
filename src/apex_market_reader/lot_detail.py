@@ -7,16 +7,15 @@ muted empty state.
 """
 
 import datetime as dt
-import math
 import re
 import unicodedata
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from apex_market_reader import nl
 from apex_market_reader.dashboard import LotRow
 from apex_market_reader.enums import RestorationStatus, ResultStatus, TriState
+from apex_market_reader.formatting import format_date, format_pct
 from apex_market_reader.models import Observation, RawDocument
 
 # --------------------------------------------------------------------------- slugs
@@ -83,11 +82,11 @@ def assign_slugs(items: Sequence[tuple[int, str, str]]) -> dict[int, str]:
 
 
 def percent_text(share: float) -> str:
-    """``0.129`` -> ``13%``; tiny non-zero differences read ``minder dan 1%``."""
-    pct = math.floor(share * 100 + 0.5)  # half up: 12.5% reads 13%, as people expect
-    if pct == 0 and share > 0:
-        return "minder dan 1%"
-    return f"{pct}%"
+    """``0.129`` -> ``13 %``; tiny non-zero differences read ``minder dan 1 %``."""
+    text = format_pct(share)  # half up: 12,5 % reads 13 %, as people expect
+    if text == format_pct(0) and share > 0:
+        return f"minder dan {format_pct(0.01)}"
+    return text
 
 
 @dataclass(frozen=True)
@@ -292,20 +291,9 @@ def timeline_events(lot: Observation, raw: RawDocument | None) -> list[TimelineE
             ResultStatus.SOLD_AFTER_SALE: "Veiling (nadien verkocht, datum niet vermeld)",
         }.get(lot.status, "Veiling")
         events.append(
-            TimelineEvent(lot.event_date, nl.short_date(lot.event_date), title, lot.sale_name or "")
+            TimelineEvent(lot.event_date, format_date(lot.event_date), title, lot.sale_name or "")
         )
     if raw is not None and raw.fetched_at is not None:
         day = raw.fetched_at.date()
-        events.append(TimelineEvent(day, nl.short_date(day), "Opgenomen in APEX Market Reader"))
+        events.append(TimelineEvent(day, format_date(day), "Opgenomen in APEX Market Reader"))
     return sorted(events, key=lambda e: e.when)
-
-
-def money_range(low: int | None, high: int | None, currency: str | None) -> str:
-    """``€ 550.000 tot € 650.000``; one bound alone is labelled; empty if neither."""
-    if low is not None and high is not None:
-        return f"{nl.money(low, currency)} tot {nl.money(high, currency)}"
-    if low is not None:
-        return f"vanaf {nl.money(low, currency)}"
-    if high is not None:
-        return f"tot {nl.money(high, currency)}"
-    return ""

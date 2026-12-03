@@ -114,7 +114,7 @@ def test_selector_and_rates() -> None:
     assert '<label for="valuta-keuze">Valuta</label>' in html
     assert '<option value="EUR" selected>EUR €</option>' in html
     assert [option_label(c) for c in ("GBP", "CHF", "USD")] == ["GBP £", "CHF", "USD $"]
-    assert 'aria-describedby="valuta-uitleg"' in html  # the visible disclosure (layout.py)
+    assert 'aria-describedby="valuta-uitleg"' in html  # the \u24d8 tooltip (layout.py)
     assert disclosure() == (
         "Omgerekend aan indicatieve koers van 31 december 2025; niet de koers op de verkoopdatum."
     )

@@ -21,8 +21,8 @@ stored ECB reference rate), the same on the server and in the browser, so that t
 server's EUR figures and the browser's are identical. It is not the rate of the sale date,
 and the pages say so (:func:`disclosure`).
 
-The number format is exactly what ``Intl.NumberFormat('nl-BE', {style: 'currency',
-currency, maximumFractionDigits: 0})`` produces (``€ 1.234.567``, ``US$ 1.234``,
+The number format (``formatting.py``) is exactly what ``Intl.NumberFormat('nl-BE',
+{style: 'currency', currency, maximumFractionDigits: 0})`` produces (``€ 1.234.567``, ``US$ 1.234``,
 ``€ -2.500``); ``tests/fixtures/money_format.json`` holds the shared examples that both the
 Python and the JavaScript tests check.
 """
@@ -33,81 +33,27 @@ from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from html import escape
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from apex_market_reader import nl
+from apex_market_reader.formatting import (
+    exponent,
+    format_axis,
+    format_date_long,
+    format_minor,
+    round_half_away,
+)
 from apex_market_reader.fx import FxQuote, FxTable
 from apex_market_reader.models import FxRate
-from apex_market_reader.normalise.parsing import CURRENCY_EXPONENTS
 
-# What Intl.NumberFormat('nl-BE') writes for each currency (ICU data); others: the code.
-SYMBOLS = {
-    "EUR": "€",
-    "GBP": "£",
-    "USD": "US$",
-    "JPY": "JP¥",
-    "AUD": "AU$",
-    "CAD": "C$",
-    "HKD": "HK$",
-}
 # How the selector names each currency ("EUR €", "GBP £", "CHF", "USD $").
 OPTION_SYMBOLS = {"EUR": "€", "GBP": "£", "USD": "$", "JPY": "¥"}
 SOURCE_LABELS = {"ECB euro foreign exchange reference rates": "ECB-referentiekoers"}
 ORIGINAL = "original"
 AGGREGATE = "aggregate"
-
-
-# --------------------------------------------------------------------------- formatting
-
-
-def _round_half_away(value: Decimal) -> int:
-    return int(value.quantize(Decimal(1), rounding=ROUND_HALF_UP))
-
-
-def exponent(currency: str) -> int:
-    return CURRENCY_EXPONENTS.get(currency, 2)
-
-
-def whole(minor: int, currency: str) -> int:
-    """Minor units as whole units, rounded half away from zero (as Intl does)."""
-    return _round_half_away(Decimal(minor) / Decimal(10) ** exponent(currency))
-
-
-def symbol(currency: str) -> str:
-    return SYMBOLS.get(currency, currency)
-
-
-def format_whole(amount: int, currency: str) -> str:
-    """``€ 1.234.567`` / ``€ -2.500`` / ``CHF 98.500``: identical to Intl nl-BE."""
-    digits = f"{abs(amount):,}".replace(",", ".")
-    return f"{symbol(currency)}{nl.NBSP}{'-' if amount < 0 else ''}{digits}"
-
-
-def format_minor(minor: int, currency: str, *, signed: bool = False) -> str:
-    """An amount in minor units. ``signed`` writes ``+€ 20.000`` / ``\u2212€ 2.500``."""
-    amount = whole(minor, currency)
-    if not signed:
-        return format_whole(amount, currency)
-    if amount == 0:
-        return format_whole(0, currency)
-    return f"{'+' if amount > 0 else nl.MINUS}{format_whole(abs(amount), currency)}"
-
-
-def format_axis(minor: int, currency: str) -> str:
-    """Chart axis labels: ``€ 450k``, ``€ 1,5 mln``, ``€ 800``."""
-    amount = whole(minor, currency)
-    sym = symbol(currency)
-    if abs(amount) >= 1_000_000:
-        units, tenth = divmod(abs(_round_half_away(Decimal(amount) / 100_000)), 10)
-        text = f"{units},{tenth}" if tenth else str(units)
-        return f"{sym}{nl.NBSP}{'-' if amount < 0 else ''}{text}{nl.NBSP}mln"
-    if abs(amount) >= 1_000:
-        return f"{sym}{nl.NBSP}{nl.number(_round_half_away(Decimal(amount) / 1000))}k"
-    return f"{sym}{nl.NBSP}{nl.number(amount)}"
 
 
 # --------------------------------------------------------------------------- rates
@@ -131,12 +77,11 @@ class DisplayRates:
         if rate is None:
             return None
         major = Decimal(minor) / Decimal(10) ** exponent(currency)
-        return _round_half_away(major * rate * 100)
+        return round_half_away(major * rate * 100)
 
     def as_json(self) -> str:
         data = {
             "asOf": self.as_of.isoformat() if self.as_of else None,
-            "asOfText": nl.date(self.as_of) if self.as_of else "",
             "source": self.source_label,
             "rates": {c: format(r.normalize(), "f") for c, r in sorted(self.eur.items())},
             "exponents": {c: exponent(c) for c in sorted(self.eur)},
@@ -217,7 +162,7 @@ def using_rates(rates: DisplayRates) -> Iterator[DisplayRates]:
 
 def disclosure(rates: DisplayRates | None = None) -> str:
     rates = rates or current_rates()
-    day = nl.date(rates.as_of) if rates.as_of else "onbekende datum"
+    day = format_date_long(rates.as_of) if rates.as_of else "onbekende datum"
     return f"Omgerekend aan indicatieve koers van {day}; niet de koers op de verkoopdatum."
 
 

@@ -17,7 +17,6 @@ from apex_market_reader.dashboard import (
     completeness,
     format_date,
     format_money,
-    format_signed_pct,
     lot_row,
     lot_vs_estimate,
     price_extremes,
@@ -187,15 +186,6 @@ def test_lot_vs_estimate_uses_sale_prices_only() -> None:
     for status in (ResultStatus.NOT_SOLD, ResultStatus.WITHDRAWN, ResultStatus.UNKNOWN):
         row = lot_row(_lot(status=status, estimate_low_minor=100_00))
         assert lot_vs_estimate(row).reason == "no_price"
-
-
-def test_format_signed_pct() -> None:
-    nbsp = "\u00a0"
-    assert format_signed_pct(10.2) == f"+10{nbsp}%"
-    assert format_signed_pct(12.5) == f"+13{nbsp}%"  # half away from zero
-    assert format_signed_pct(-12.5) == f"\u221213{nbsp}%"
-    assert format_signed_pct(0.2) == f"0{nbsp}%"
-    assert format_signed_pct(-0.2) == f"0{nbsp}%"
 
 
 def test_fixture_vs_estimate(fixture_rows: tuple[list[LotRow], list[Observation]]) -> None:

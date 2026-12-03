@@ -11,7 +11,7 @@ import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from typing import Any
 
 from apex_market_reader.enums import MileageUnit, ResultStatus, TriState
@@ -354,13 +354,6 @@ def share_above_estimate(rows: Sequence[LotRow]) -> AboveEstimate:
     categories = [lot_vs_estimate(r).category for r in rows if r.is_sold]
     known = [c for c in categories if c is not None]
     return AboveEstimate(above=known.count(ABOVE), compared=len(known))
-
-
-def format_signed_pct(pct: float) -> str:
-    """``+10\u00a0%`` / ``\u221215\u00a0%`` / ``0\u00a0%``: whole percent, half away from zero."""
-    whole = int(Decimal(str(abs(pct))).quantize(Decimal(1), rounding=ROUND_HALF_UP))
-    sign = "+" if pct > 0 and whole else "\u2212" if pct < 0 and whole else ""
-    return f"{sign}{whole}\u00a0%"
 
 
 # --------------------------------------------------------------------------- data quality

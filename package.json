@@ -4,7 +4,7 @@
   "description": "Front-end assets (fonts) and the tests of the browser script for the static preview. Python code lives in src/.",
   "license": "UNLICENSED",
   "scripts": {
-    "test": "node --test tests/js/valuta.test.js"
+    "test": "node --test tests/js/opmaak.test.js tests/js/valuta.test.js"
   },
   "dependencies": {
     "@fontsource-variable/source-sans-3": "^5.3.1",

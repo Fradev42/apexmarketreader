@@ -25,6 +25,7 @@ import shutil
 import xml.etree.ElementTree as ET
 from collections.abc import Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from html import escape
 from importlib.resources import files
 from pathlib import Path
@@ -58,13 +59,23 @@ from apex_market_reader.dashboard import (
     share_above_estimate,
 )
 from apex_market_reader.enums import NormalisationStatus, ResultStatus, Steering, Transmission
+from apex_market_reader.formatting import (
+    format_date,
+    format_datetime_utc,
+    format_fx_rate,
+    format_number,
+    format_pct,
+    format_pct_change,
+)
 from apex_market_reader.fx import FxTable
 from apex_market_reader.layout import (
     CURRENCY_SCRIPT,
+    FORMAT_SCRIPT,
     MONOGRAM_FILE,
     STYLESHEET,
     WORDMARK_FILE,
     Chrome,
+    badge,
     page,
     photo,
 )
@@ -189,9 +200,9 @@ def _t(value: object, why: str = NOT_STATED) -> str:
     return escape(str(value))
 
 
-def _label(text: str, kind: str) -> str:
-    """A status label. Colour is never the only signal: the word itself says it."""
-    return f'<span class="label label--{kind}">{escape(text)}</span>'
+def _label(text: str, tone: str) -> str:
+    """A status label (layout.badge). Colour is never the only signal: the word says it."""
+    return badge(text, tone)
 
 
 def _result(status: ResultStatus) -> str:
@@ -211,15 +222,13 @@ def basis_text(basis: str | None) -> str:
         return "opgeld onbekend"
     m = _BASIS.match(basis)
     if m:
-        rate = (m.group("rate") or "").replace(".", ",")
-        return f"incl. {rate}% opgeld" if rate else "incl. opgeld"
+        rate = m.group("rate")
+        if not rate:
+            return "incl. opgeld"
+        value = Decimal(rate)
+        decimals = 0 if value == value.to_integral_value() else 1
+        return f"incl. {format_pct(value / 100, decimals=decimals)} opgeld"
     return basis
-
-
-def whole_eur(minor: int | None) -> str:
-    """``€ 1.002.674``: whole euros, rounded half up (converted amounts are approximate,
-    so cents would suggest a precision that is not there)."""
-    return nl.eur(minor)
 
 
 def lot_href(slug: str, root: str = "") -> str:
@@ -255,13 +264,13 @@ def coverage_line(rows: Sequence[LotRow], updated: dt.datetime | None) -> str:
     if dates:
         first, last = dates[0], dates[-1]
         if first == last:
-            parts.append(nl.short_date(first))
+            parts.append(format_date(first))
         elif first.year == last.year:
-            parts.append(f"{nl.short_date(first).rsplit(' ', 1)[0]} \u2013 {nl.short_date(last)}")
+            parts.append(f"{format_date(first).rsplit(' ', 1)[0]} \u2013 {format_date(last)}")
         else:
-            parts.append(f"{nl.short_date(first)} \u2013 {nl.short_date(last)}")
+            parts.append(f"{format_date(first)} \u2013 {format_date(last)}")
     if updated is not None:
-        parts.append(f"gegevens bijgewerkt {nl.date(updated.date())}")
+        parts.append(f"gegevens bijgewerkt {format_date(updated.date())}")
     return " · ".join(escape(p) for p in parts)
 
 
@@ -309,7 +318,7 @@ def _kpis(rows: Sequence[LotRow]) -> str:
 <h2 id="kpi-titel" class="visueel-verborgen">Kerncijfers</h2>
 <div class="tegels">
   <div class="kaart tegel"><h3>Verkoopratio{_sup(1, "vn-ratio")}</h3>
-    <p class="getal">{nl.percent(st.rate)}</p>
+    <p class="getal">{format_pct(st.rate)}</p>
     <p class="tegel-sub">{st.sold} van {st.offered} aangeboden lots</p></div>
   <div class="kaart tegel"><h3>Totale verkopen{_sup(2, "vn-prijs")}</h3>
     <p class="getal">{total}</p>
@@ -318,7 +327,7 @@ def _kpis(rows: Sequence[LotRow]) -> str:
     <p class="getal">{highest}</p>
     <p class="tegel-sub">{highest_sub}{lowest_sub}</p></div>
   <div class="kaart tegel"><h3>Boven schatting{_sup(3, "vn-boven")}</h3>
-    <p class="getal">{nl.percent(above.share)}</p>
+    <p class="getal">{format_pct(above.share)}</p>
     <p class="tegel-sub">{above.above} van {above.compared} verkochte lots</p></div>
 </div>
 <ol class="voetnoten">
@@ -427,7 +436,7 @@ def _vs_row(r: LotRow, vs: VsEstimate, axis: VsAxis) -> str:
         f'<li class="stiprij stiprij--{vs.category or "onbekend"}"{tip}>'
         f'<span class="stip-naam">{escape(_short_name(r))}</span>'
         f'<span class="stip-vlak" aria-hidden="true">{band}{mark}</span>'
-        f'<span class="stip-waarde">{nl.signed_percent(pct)}</span>'
+        f'<span class="stip-waarde">{format_pct_change(pct)}</span>'
         f'<span class="visueel-verborgen">: {escape(words)}. Verkocht voor '
         f"{money(r.price_minor, r.currency)}, schatting {estimate or 'niet vermeld'}.</span></li>"
     )
@@ -467,7 +476,7 @@ def _vs_chart(rows: Sequence[LotRow]) -> str:
     note = f'<p class="voetnoot stip-noot">Niet getoond: {" en ".join(notes)}.</p>' if notes else ""
     ticks = (
         "".join(
-            f'<span class="stip-tick" style="left:{axis.x(v):.2f}%">{nl.signed_percent(v)}</span>'
+            f'<span class="stip-tick" style="left:{axis.x(v):.2f}%">{format_pct_change(v)}</span>'
             for v in axis.ticks
         )
         + f'<span class="stip-nul" style="left:{axis.x(0):.2f}%">lage schatting</span>'
@@ -523,7 +532,7 @@ def _results_chart(rows: Sequence[LotRow]) -> str:
     for status, n in breakdown:
         kind = _RESULT_SEGMENT[status]
         share = n / total
-        words = f"{_result(status)}: {n} ({nl.percent(share)})"
+        words = f"{_result(status)}: {n} ({format_pct(share)})"
         if n:
             segments.append(
                 f'<span class="stapel-deel stapel-deel--{kind}" style="width:{share:.4%}" '
@@ -532,7 +541,7 @@ def _results_chart(rows: Sequence[LotRow]) -> str:
         legend.append(
             f'<li><span class="sleutel sleutel--{kind}" aria-hidden="true"></span>'
             f"{escape(_result(status))} <strong>{n}</strong> "
-            f'<span class="zacht">({nl.percent(share)})</span></li>'
+            f'<span class="zacht">({format_pct(share)})</span></li>'
         )
     return f"""
 <figure class="kaart grafiek grafiek--resultaten">
@@ -545,15 +554,15 @@ def _results_chart(rows: Sequence[LotRow]) -> str:
 
 # --------------------------------------------------------------------------- lots table
 
-# Result badges: sold filled green, sold after sale outlined green, not sold oxblood,
-# withdrawn grey, unknown dashed grey. The word itself always says it too.
+# Result badges (status tones): sold green, not sold red, the rest neutral. The word
+# itself always says it too.
 _RESULT_KIND = {
-    ResultStatus.SOLD: "verkocht-vol",
-    ResultStatus.SOLD_AFTER_SALE: "verkocht",
-    ResultStatus.NOT_SOLD: "niet-verkocht",
-    ResultStatus.WITHDRAWN: "ingetrokken",
-    ResultStatus.FOR_SALE: "onbekend",
-    ResultStatus.UNKNOWN: "onbekend",
+    ResultStatus.SOLD: "success",
+    ResultStatus.SOLD_AFTER_SALE: "success",
+    ResultStatus.NOT_SOLD: "error",
+    ResultStatus.WITHDRAWN: "neutral",
+    ResultStatus.FOR_SALE: "neutral",
+    ResultStatus.UNKNOWN: "neutral",
 }
 
 _NO_PRICE_WHY = {
@@ -596,7 +605,7 @@ def _vs_cell(r: LotRow) -> tuple[str, str]:
     words = _category_words(vs.category)
     html = (
         f'<span class="vs vs--{vs.category or "onbekend"}" title="{escape(words.capitalize())}">'
-        f"{nl.signed_percent(vs.vs_low_pct)}</span>"
+        f"{format_pct_change(vs.vs_low_pct)}</span>"
         f'<span class="visueel-verborgen"> ({escape(words)})</span>'
     )
     return html, f"{vs.vs_low_pct:.6f}"
@@ -613,7 +622,8 @@ def _mileage_cell(r: LotRow) -> tuple[str, str]:
     else:
         qualifier = escape(_QUALIFIER.get(r.mileage_qualifier, r.mileage_qualifier))
     unit = "km" if r.mileage_unit.value == "km" else "mijl"
-    html = f'{escape(nl.number(r.mileage_value))} {unit}<span class="zacht blok">{qualifier}</span>'
+    mileage = escape(format_number(r.mileage_value))
+    html = f'{mileage} {unit}<span class="zacht blok">{qualifier}</span>'
     return html, str(r.mileage_km)
 
 
@@ -647,7 +657,7 @@ def _lot_cell(r: LotRow, slug: str, root: str) -> tuple[str, str]:
 def _sale_cell(r: LotRow) -> tuple[str, str]:
     """Auction house, then location · date; both muted. The full name (with any marker)
     is in the tooltip."""
-    second = " · ".join(p for p in (r.location, nl.short_date(r.sale_date)) if p)
+    second = " · ".join(p for p in (r.location, format_date(r.sale_date)) if p)
     house = r.auction_house or ""
     html = (
         f'<span class="blok" title="{escape(house)}">{_t(_house_name(house))}</span>'
@@ -811,7 +821,7 @@ konden worden</caption>
         ]
     )
     noun = "rij" if len(failed) == 1 else "rijen"
-    matching = nl.percent(comp.share(comp.matching_known, comp.total))
+    matching = format_pct(comp.share(comp.matching_known, comp.total))
     return f"""
 <div class="tegels tegels--kwaliteit">
   <div class="kaart tegel"><h3>Lots ingeladen</h3><p class="getal">{comp.total}</p>
@@ -843,7 +853,7 @@ def _build_line(info: BuildInfo, now: dt.datetime) -> str:
     if info.commit and info.repository:
         url = f"https://github.com/{info.repository}/commit/{info.commit}"
         commit_html = f'<a href="{escape(url)}">{escape(commit or "")}</a>'
-    built = f"{nl.date(now.date())} {now:%H:%M} UTC"
+    built = format_datetime_utc(now)
     return (
         f"branch {_t(info.branch, 'Gebouwd buiten CI')} · commit {commit_html} · "
         f"v{escape(__version__)} · {escape(built)}"
@@ -872,9 +882,9 @@ def _fx_used(rows: Sequence[LotRow]) -> str:
     if not used:
         return "<p>Er zijn geen wisselkoersen geladen: bedragen staan in hun eigen munt.</p>"
     lines = "".join(
-        f"<tr><td>{escape(cur)}</td><td>{escape(nl.short_date(rates.as_of))}</td>"
+        f"<tr><td>{escape(cur)}</td><td>{escape(format_date(rates.as_of))}</td>"
         f'<td class="bedrag">1 {cur} = '
-        f"{escape(format(rates.eur[cur].normalize(), 'f').replace('.', ','))} EUR</td>"
+        f"{escape(format_fx_rate(rates.eur[cur]))} EUR</td>"
         f"<td>{escape(rates.source_label)}</td></tr>"
         for cur in used
     )
@@ -905,15 +915,15 @@ def render_system(
         or 0
     )
     if info.tests is None:
-        tests, detail = _label("niet uitgevoerd", "onbekend"), ""
+        tests, detail = _label("niet uitgevoerd", "neutral"), ""
     else:
         t = info.tests
-        tests = _label("geslaagd" if t.ok else "mislukt", "verkocht" if t.ok else "fout")
+        tests = _label("geslaagd" if t.ok else "mislukt", "success" if t.ok else "error")
         detail = f"{t.passed} geslaagd · {t.failures + t.errors} mislukt · {t.skipped} overgeslagen"
     lint = {
-        "success": _label("in orde", "verkocht"),
-        "failure": _label("problemen gevonden", "fout"),
-    }.get(info.lint or "", _label("niet uitgevoerd", "onbekend"))
+        "success": _label("in orde", "success"),
+        "failure": _label("problemen gevonden", "error"),
+    }.get(info.lint or "", _label("niet uitgevoerd", "neutral"))
     body = f"""
 <section class="paginakop"><div class="wrap">
 <h1>Systeem</h1>
@@ -1030,7 +1040,7 @@ def _lot_page_header(
     year = f'<span class="titel-jaar">{lot.model_year}</span> ' if lot.model_year else ""
     variant = f' <span class="titel-variant">{escape(lot.variant)}</span>' if lot.variant else ""
     house = escape(_house_name(row.auction_house)) or _missing()
-    date = f" · {escape(nl.date(row.sale_date))}" if row.sale_date else ""
+    date = f" · {escape(format_date(row.sale_date))}" if row.sale_date else ""
     return f"""
 <section class="paginakop"><div class="wrap">
 <nav class="kruimels" aria-label="Kruimelpad"><ol>
@@ -1096,7 +1106,7 @@ def _key_facts(lot: Observation, row: LotRow) -> str:
 {_fact("Veilinghuis", _t(_house_name(row.auction_house)))}
 {_fact("Veiling", _t(lot.sale_name))}
 {_fact("Plaats", _t(row.location))}
-{_fact("Veilingdatum", _t(nl.date(row.sale_date)))}
+{_fact("Veilingdatum", _t(format_date(row.sale_date)))}
 {_fact("Lotnummer", _t(lot.lot_number))}
 </dl>"""
 
@@ -1219,7 +1229,7 @@ def _completeness(lot: Observation) -> str:
     )
     text = f"{comp.known} van {comp.applicable} kerngegevens bekend"
     return f"""
-<p class="uitkomst">{text} ({nl.percent(comp.score)})</p>
+<p class="uitkomst">{text} ({format_pct(comp.score)})</p>
 <div class="meter" role="img" aria-label="{text}"><span style="width:{share:.0%}"></span></div>
 <ul class="checklijst">{items}</ul>"""
 
@@ -1385,7 +1395,7 @@ def _source_data(lot: Observation) -> str:
         f"<td>{_t(payload[k], 'Leeg in het bronbestand')}</td></tr>"
         for k in keys
     )
-    imported = nl.date(raw.fetched_at.date()) if raw.fetched_at else ""
+    imported = format_date(raw.fetched_at.date()) if raw.fetched_at else ""
     return f"""
 <details class="kaart technisch" data-ruw>
 <summary>Brongegevens</summary>
@@ -1555,7 +1565,7 @@ def _copy_assets(out_dir: Path) -> None:
     assets = out_dir / "assets"
     assets.mkdir(parents=True, exist_ok=True)
     (out_dir / STYLESHEET).write_text(stylesheet(), encoding="utf-8")
-    for target in (WORDMARK_FILE, MONOGRAM_FILE, CURRENCY_SCRIPT):
+    for target in (WORDMARK_FILE, MONOGRAM_FILE, FORMAT_SCRIPT, CURRENCY_SCRIPT):
         name = target.split("/")[-1]
         (out_dir / target).write_bytes(static.joinpath(name).read_bytes())
 
@@ -1594,6 +1604,17 @@ def _data_currencies(session: Session) -> set[str]:
     return found
 
 
+def latest_data_date(session: Session) -> dt.date | None:
+    """The newest date in the data: the latest auction sale or collection valuation (the
+    footer's "Gegevens tot")."""
+    dates = [
+        session.scalar(select(func.max(Observation.event_date))),
+        session.scalar(select(func.max(HoldingValuation.valuation_date))),
+    ]
+    known = [d for d in dates if d is not None]
+    return max(known) if known else None
+
+
 def _write_pages(
     session: Session,
     out_dir: Path,
@@ -1611,6 +1632,7 @@ def _write_pages(
         built_at=now,
         sample_data=all(c.fictitious for c in clients),
         fonts=tuple(fonts),
+        data_until=latest_data_date(session),
     )
     market = Market(data.rows, data.slugs, data.updated_at)
     portfolios = [portfolio(c, fx) for c in clients]

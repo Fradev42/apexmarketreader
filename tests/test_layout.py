@@ -1,0 +1,26 @@
+"""Shared components of the base layout: the tooltip, the pill and the status badge."""
+
+import pytest
+
+from apex_market_reader.layout import badge, pill, tooltip
+
+
+def test_tooltip_is_a_described_button() -> None:
+    html = tooltip("Uitleg & meer", tip_id="t1", label="Over dit cijfer")
+    assert '<button type="button" class="tip-knop" aria-label="Over dit cijfer"' in html
+    assert 'aria-describedby="t1"' in html
+    assert '<span class="tip-tekst" role="tooltip" id="t1">Uitleg &amp; meer</span>' in html
+    assert 'class="info-icoon"' in html  # the ⓘ icon by default
+    # With its own trigger text: no aria-label (the text names it), left-aligned bubble.
+    own = tooltip("15 november 2025", tip_id="t2", trigger="waardering", align="links")
+    assert 'class="tip tip--links"' in own and "aria-label" not in own
+    assert 'class="tip-knop tip-knop--tekst" aria-describedby="t2">waardering</button>' in own
+
+
+def test_pill_and_status_badges_are_plain_labels() -> None:
+    assert pill("Voorbeelddata") == '<span class="pill pill--neutral">Voorbeelddata</span>'
+    for tone in ("success", "warning", "error", "neutral"):
+        html = badge("geslaagd", tone)
+        assert html == f'<span class="badge badge--status badge--{tone}">geslaagd</span>'
+    with pytest.raises(ValueError):
+        badge("x", "verkocht-vol")

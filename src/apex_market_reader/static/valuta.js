@@ -7,29 +7,23 @@
  *
  * Amounts are minor units. A conversion goes via EUR cents, rounded half away from
  * zero, exactly as the server does (money.py), so the EUR strings are identical.
- * Percentages are never touched. No libraries.
+ * Percentages are never touched. Formatting: opmaak.js. No libraries.
  */
 (function (global) {
   'use strict';
 
   var KEY = 'apex-valuta';
-  var MINUS = '−';
-  var cache = {};
-
-  function formatter(currency) {
-    if (!cache[currency]) {
-      cache[currency] = new Intl.NumberFormat('nl-BE', {
-        style: 'currency', currency: currency, maximumFractionDigits: 0
-      });
-    }
-    return cache[currency];
-  }
+  /* All formatting lives in opmaak.js (loaded before this file; required in node). */
+  var O = typeof module !== 'undefined' && module.exports ? require('./opmaak.js')
+    : global.apexOpmaak;
 
   function exponent(rates, currency) {
     var e = rates && rates.exponents ? rates.exponents[currency] : undefined;
     return e === undefined ? 2 : e;
   }
 
+  /* Conversion arithmetic (not formatting): half away from zero on the float product,
+     exactly as money.DisplayRates.to_eur_minor is checked against in the tests. */
   function roundHalfAway(x) {
     return x < 0 ? -Math.round(-x) : Math.round(x);
   }
@@ -44,34 +38,12 @@
     return roundHalfAway(eurCents / 100 / Number(rt) * Math.pow(10, exponent(rates, to)));
   }
 
-  /* "€ 1.234.567"; signed: "+€ 20.000" / "−€ 2.500" (as money.format_minor) */
   function formatMinor(minor, currency, signed, rates) {
-    var major = minor / Math.pow(10, exponent(rates, currency));
-    if (!signed) return formatter(currency).format(major);
-    var whole = roundHalfAway(major);
-    if (whole === 0) return formatter(currency).format(0);
-    return (whole > 0 ? '+' : MINUS) + formatter(currency).format(Math.abs(whole));
+    return O.formatMinor(minor, currency, signed, exponent(rates, currency));
   }
 
-  function symbolOf(currency) {
-    var parts = formatter(currency).formatToParts(1);
-    for (var i = 0; i < parts.length; i++) if (parts[i].type === 'currency') return parts[i].value;
-    return currency;
-  }
-
-  var plainNumber = new Intl.NumberFormat('nl-BE', { maximumFractionDigits: 0 });
-
-  /* Chart axes: "€ 450k", "€ 1,5 mln", "€ 800" (as money.format_axis) */
   function formatAxis(minor, currency, rates) {
-    var amount = roundHalfAway(minor / Math.pow(10, exponent(rates, currency)));
-    var sym = symbolOf(currency) + ' ';
-    if (Math.abs(amount) >= 1000000) {
-      var tenths = roundHalfAway(amount / 100000);
-      var text = (tenths % 10 === 0 ? String(tenths / 10) : (tenths / 10).toFixed(1));
-      return sym + text.replace('.', ',') + ' mln';
-    }
-    if (Math.abs(amount) >= 1000) return sym + plainNumber.format(roundHalfAway(amount / 1000)) + 'k';
-    return sym + plainNumber.format(amount);
+    return O.formatAxis(minor, currency, exponent(rates, currency));
   }
 
   function rangeText(low, high) {

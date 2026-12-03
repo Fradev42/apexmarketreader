@@ -218,23 +218,13 @@ def test_check_publishable() -> None:
 # --------------------------------------------------------------------------- formats, photos
 
 
-def test_dutch_formats() -> None:
-    assert nl.eur(1_234_567_00) == "€\u00a01.234.567"
-    assert nl.money(82_500_00, "GBP") == "GBP\u00a082.500"
-    assert nl.signed_eur(20_000_00) == "+€\u00a020.000"
-    assert nl.signed_eur(-2_500_00) == "\u2212€\u00a02.500"
-    assert nl.signed_eur(0) == "€\u00a00"
-    assert nl.compact_eur(1_234_567_00) == "€\u00a01,23\u00a0mln"
-    assert nl.signed_percent(12.4) == "+12%"
-    assert nl.signed_percent(-0.2) == "0%"
-    assert nl.date(D(2026, 12, 3)) == "3 december 2026"
-    assert nl.short_date(D(2025, 10, 4)) == "4 okt. 2025"
-    assert nl.cars(1) == "1 wagen"
+def test_dutch_wording() -> None:
+    assert nl.cars(1) == "1 wagen" and nl.cars(2) == "2 wagens"  # formats: test_formatting
 
 
 def test_delta_says_the_sign_without_colour() -> None:
     up = delta(20_000_00, 32.0)
-    assert "▲" in up and "+€\u00a020.000" in up and "(+32%)" in up
+    assert "▲" in up and "+€\u00a020.000" in up and "(+32,0\u202f%)" in up
     down = delta(-2_500_00, -8.0)
     assert "▼" in down and "\u2212€\u00a02.500" in down and "delta--min" in down
     assert "niet te berekenen" in delta(None, None)
@@ -357,9 +347,3 @@ def test_movers_since_purchase_and_conversion() -> None:
     # Without a stored rate the purchase cannot be compared.
     plain = portfolio(_pf(bought_gbp).client, NO_FX)
     assert movers([plain], PERIOD_SINCE_PURCHASE, AS_OF).compared == 0
-
-
-def test_precise_percent() -> None:
-    assert nl.signed_percent_precise(12.44) == "+12,4\u00a0%"
-    assert nl.signed_percent_precise(-6.05) == "\u22126,1\u00a0%"
-    assert nl.signed_percent_precise(0.04) == "0,0\u00a0%"

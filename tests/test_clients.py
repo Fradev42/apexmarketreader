@@ -107,7 +107,11 @@ def test_every_page_builds_with_the_logo_link(session: Session, tmp_path: Path) 
         root = "../" * depth or "./"
         assert f'<a class="merk" href="{root}">' in html, rel
         assert '<meta name="robots" content="noindex,nofollow">' in html, rel
-        assert "<footer" not in html, rel
+        # The footer: brand, data date (latest sale or valuation), a link to Systeem.
+        foot = html[html.index('<footer class="voet">') : html.index("</footer>")]
+        assert 'Gegevens tot <time datetime="2026-11-15">15 nov. 2026</time>' in foot, rel
+        assert f'<a href="{"../" * depth}systeem/">Systeem</a>' in foot, rel
+        assert 'class="voet-merk"' in foot, rel
         nav = html[html.index('<nav class="hoofdmenu"') : html.index("</nav>")]
         assert re.findall(r">([^<]+)</a>", nav) == ["Overzicht", "Klanten", "Markt"], rel
         current = re.search(r'<a href="[^"]*" aria-current="page">([^<]+)</a>', nav)
@@ -120,10 +124,17 @@ def test_every_page_builds_with_the_logo_link(session: Session, tmp_path: Path) 
         assert 'aria-label="Systeem" title="Systeem"' in gear.group(2), rel
         assert ('aria-current="page"' in gear.group(2)) == (key == "systeem"), rel
         assert meta.index('id="valuta-keuze"') < gear.start() < meta.index("Voorbeelddata")
-        assert (
-            '<p class="topbalk-koers" id="valuta-uitleg">Omgerekend aan indicatieve koers van '
-            "31 december 2025; niet de koers op de verkoopdatum.</p>" in meta
-        ), rel
+        # The disclosure lives in the \u24d8 tooltip next to the selector, not under the nav.
+        assert "topbalk-koers" not in html, rel
+        tip = (
+            '<span class="tip-tekst" role="tooltip" id="valuta-uitleg">Omgerekend aan '
+            "indicatieve koers van 31 december 2025; niet de koers op de verkoopdatum.</span>"
+        )
+        assert tip in meta and meta.index(tip) < gear.start(), rel
+        assert 'aria-label="Over de wisselkoers" aria-describedby="valuta-uitleg"' in meta
+        # Voorbeelddata is a quiet pill, never a bordered badge.
+        assert '<span class="pill pill--neutral" title=' in meta, rel
+        assert "badge--voorbeeld" not in html, rel
 
 
 def test_portfolio_page(session: Session, tmp_path: Path) -> None:
@@ -229,8 +240,8 @@ def test_home_opens_with_risers_and_fallers(session: Session, tmp_path: Path) ->
         "klanten/klant-b-collectie-zwin/1990-mercedes-benz-190-e-2-5-16-evolution-ii/"
     )
     assert "pil--stijging" in risers and "pil--daling" not in risers
-    assert "\u25b2</span> +15,3\u00a0%" in risers
-    assert "\u25bc</span> \u221210,0\u00a0%" in fallers
+    assert "\u25b2</span> +15,3\u202f%" in risers
+    assert "\u25bc</span> \u221210,0\u202f%" in fallers
     assert "+€\u00a029.000" in risers and "\u2212€\u00a06.000" in fallers
     assert "austin-healey" not in panel  # sold
     assert "Gewaardeerd in deze periode" in panel and "€\u00a01.104.500" in panel

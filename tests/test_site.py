@@ -49,7 +49,9 @@ def test_build_site(session: Session, tmp_path: Path) -> None:
     assert "https://github.com/example/repo/commit/abcdef1234567" in system
     assert "<code>observations</code>" in system
     assert "feature/x" in system
-    # Version, commit and build time lead the system page (there is no footer).
+    assert '<span class="badge badge--status badge--success">geslaagd</span>' in system
+    assert '<span class="badge badge--status badge--success">in orde</span>' in system
+    # Version, commit and build time lead the system page.
     build = system[system.index('id="status-titel"') : system.index("<dt>Tests</dt>")]
     assert ">abcdef1</a>" in build and f"v{__version__}" in build and "UTC" in build
     assert (site / "_headers").exists()
@@ -64,7 +66,7 @@ def test_build_site(session: Session, tmp_path: Path) -> None:
     css = (site / "assets" / "apex.css").read_text(encoding="utf-8")
     assert "--kleur-accent: #1f3a2e" in css
     assert (site / "assets" / "apex-wordmark.svg").read_text(encoding="utf-8").startswith("<svg")
-    assert "<footer" not in home  # internal tool: no footer, no trade-name line
+    assert '<footer class="voet">' in home and "Frades" not in home  # no trade-name line
 
 
 def test_build_site_escapes_html(session: Session, tmp_path: Path) -> None:
@@ -112,7 +114,7 @@ def test_one_page_per_lot_and_none_for_failed_rows(session: Session, tmp_path: P
     assert not any("triumph" in p or "lotus" in p for p in pages)  # the two failed rows
     for page in (site / "lots").glob("*/index.html"):
         html = page.read_text(encoding="utf-8")
-        assert ">Voorbeelddata</span>" in html  # the badge in the top bar
+        assert ">Voorbeelddata</span>" in html  # the pill in the top bar
         assert "NaN" not in html
         assert '<link rel="stylesheet" href="../../assets/apex.css">' in html
         assert '<a class="merk" href="../../">' in html
@@ -146,7 +148,8 @@ def test_porsche_rs_page(session: Session, tmp_path: Path) -> None:
     eur = "\u20ac\u00a0"
     assert f"{eur}621.000" in html
     assert f"{eur}550.000 \u2013 {eur}650.000" in html
-    assert "Binnen de schatting: 13% boven de lage en 4% onder de hoge schatting" in html
+    within = "Binnen de schatting: 13\u202f% boven de lage en 4\u202f% onder de hoge schatting"
+    assert within in html
     assert '<circle class="prijs-punt"' in html  # the price marker in the range bar
     assert '<rect class="schatting"' in html
     # Other 911s: three EUR sales are plotted with this lot; the USD one is only listed.
@@ -196,10 +199,10 @@ def test_market_dot_plot_and_table(session: Session, tmp_path: Path) -> None:
     assert html.count('<span class="stip-punt"') == 25
     assert "stip-pijl" not in html
     assert re.findall(r'class="stip-tick"[^>]*>([^<]+)<', html) == [
-        "\u221250%",
-        "0%",
-        "+50%",
-        "+100%",
+        "\u221250,0\u202f%",
+        "0,0\u202f%",
+        "+50,0\u202f%",
+        "+100,0\u202f%",
     ]
     for category in ("below", "within", "above", "onbekend"):
         assert f'<li class="stiprij stiprij--{category}"' in html
@@ -249,10 +252,10 @@ def test_chart_axis_fits_the_data(session: Session, tmp_path: Path) -> None:
     html = (tmp_path / "site" / "markt" / "index.html").read_text(encoding="utf-8")
     # +150% and -70% widen the axis to -100% ... +200%, in steps of 100.
     ticks = re.findall(r'class="stip-tick"[^>]*>([^<]+)<', html)
-    assert ticks == ["\u2212100%", "0%", "+100%", "+200%"]
+    assert ticks == ["\u2212100,0\u202f%", "0,0\u202f%", "+100,0\u202f%", "+200,0\u202f%"]
     assert 'class="stip-punt" style="left:83.33%"' in html  # +150%
     assert 'class="stip-punt" style="left:10.00%"' in html  # -70%
-    assert '<span class="stip-waarde">+150%</span>' in html
+    assert '<span class="stip-waarde">+150,0\u202f%</span>' in html
     assert "stiprij--above" in html and "stiprij--below" in html
     assert "Niet getoond: 1 zonder lage schatting." in html  # the high-only estimate
     assert "Geen lage schatting vermeld, dus de prijs kan niet vergeleken worden" in html
