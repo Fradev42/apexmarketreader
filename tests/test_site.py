@@ -46,6 +46,11 @@ def test_build_site(session: Session, tmp_path: Path) -> None:
     assert "<code>observations</code>" in html
     assert "feature/x" in html
     assert (tmp_path / "site" / "_headers").exists()
+    # The header is only the APEX logo; the build line lives in Technical details.
+    header = html[html.index("<header") : html.index("</header>")]
+    assert '<img class="logo" src="apex-logo.svg" alt="APEX Collection Care"' in header
+    assert "Sample data" not in header and "Build" not in header
+    assert (tmp_path / "site" / "apex-logo.svg").read_text(encoding="utf-8").startswith("<svg")
     theme = (tmp_path / "site" / "apex-thema.css").read_text(encoding="utf-8")
     assert "--kleur-accent: #1f3a2e" in theme
     assert '<link rel="stylesheet" href="apex-thema.css">' in html

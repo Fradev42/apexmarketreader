@@ -159,25 +159,34 @@ def _words(value: str) -> str:
 # --------------------------------------------------------------------------- header & KPIs
 
 
-def _header(info: BuildInfo, now: dt.datetime, lots: int, sources: Sequence[str]) -> str:
+LOGO_FILE = "apex-logo.svg"
+LOGO_ALT = "APEX Collection Care"
+# The logo's viewBox is 506.51 x 40.36; width/height let the browser reserve the space.
+LOGO_WIDTH, LOGO_HEIGHT = 506, 40
+
+
+def _header(root: str = "") -> str:
+    """The page header: only the APEX logo. The page name stays available to screen
+    readers as the (visually hidden) h1."""
+    return f"""
+<header class="sectie sectie--kop"><div class="wrap">
+<h1 class="visueel-verborgen">APEX Market Reader</h1>
+<img class="logo" src="{root}{LOGO_FILE}" alt="{LOGO_ALT}" width="{LOGO_WIDTH}"
+  height="{LOGO_HEIGHT}">
+</div></header>"""
+
+
+def _build_line(info: BuildInfo, now: dt.datetime) -> str:
     commit = info.commit[:7] if info.commit else None
     commit_html = _t(commit, "Built outside CI")
     if info.commit and info.repository:
         url = f"https://github.com/{info.repository}/commit/{info.commit}"
         commit_html = f'<a href="{escape(url)}">{escape(commit or "")}</a>'
-    source_names = ", ".join(escape(s) for s in sources) or "none"
     built = f"{format_date(now.date())} {now:%H:%M} UTC"
-    return f"""
-<header class="sectie sectie--kop"><div class="wrap">
-<p class="kop-badge">{_label("Sample data · fictitious", "voorbeeld")}</p>
-<h1>APEX Market Reader</h1>
-<p class="intro">Auction results at a glance: {lots} lots.</p>
-<p class="nota nota--klein">Every figure on this page comes from the <strong>fictitious</strong>
-test file <code>tests/fixtures/sample_auction_results.csv</code> (source: {source_names}).
-It is not real auction data.</p>
-<p class="zacht">Build: branch {_t(info.branch, "Built outside CI")} · commit {commit_html} ·
-v{escape(__version__)} · {escape(built)}</p>
-</div></header>"""
+    return (
+        f"branch {_t(info.branch, 'Built outside CI')} \u00b7 commit {commit_html} \u00b7 "
+        f"v{escape(__version__)} \u00b7 {escape(built)}"
+    )
 
 
 def _kpis(rows: Sequence[LotRow], comp: Completeness) -> str:
@@ -638,7 +647,7 @@ def _schema() -> str:
     return "".join(parts)
 
 
-def _technical(info: BuildInfo, counts: dict[str, int]) -> str:
+def _technical(info: BuildInfo, counts: dict[str, int], now: dt.datetime) -> str:
     if info.tests is None:
         tests, detail = _label("not run", "onbekend"), ""
     else:
@@ -653,6 +662,7 @@ def _technical(info: BuildInfo, counts: dict[str, int]) -> str:
 <details class="kaart technisch">
 <summary>Technical details</summary>
 <dl class="feiten">
+  <div><dt>Build</dt><dd>{_build_line(info, now)}</dd></div>
   <div><dt>Tests</dt><dd>{tests} <span class="zacht">{detail}</span></dd></div>
   <div><dt>Lint &amp; format</dt><dd>{lint}</dd></div>
   <div><dt>Raw rows</dt><dd>{counts["raw"]}</dd></div>
@@ -1127,6 +1137,7 @@ def _page(
 # Page-specific additions. Only theme variables; no new colours (see DESIGN.md).
 SITE_CSS = """
 .sectie--kop{padding-bottom:1.5rem}
+.logo{display:block;width:min(100%,32rem);height:auto}
 .sectie--kpi{padding-top:1rem}
 .kop-badge{margin:0 0 .75rem}
 .nota--klein{font-size:1rem;margin-top:1rem}
@@ -1508,7 +1519,7 @@ def render_site(
         or 0,
     }
     body = f"""
-{_header(info, now, len(rows), data.sources)}
+{_header()}
 <main>
 {_kpis(rows, comp)}
 <section class="sectie sectie--vlak" aria-labelledby="grafieken-titel"><div class="wrap">
@@ -1524,7 +1535,7 @@ def render_site(
 {_quality_section(session, comp)}
 </div></section>
 <section class="sectie" aria-label="Technical details"><div class="wrap">
-{_technical(info, counts)}
+{_technical(info, counts, now)}
 </div></section>
 </main>"""
     return _page("APEX Market Reader", body, "", font_stylesheets, SITE_JS)
@@ -1539,6 +1550,8 @@ def build_site(
     theme = files("apex_market_reader").joinpath("static/apex-thema.css")
     (out_dir / "apex-thema.css").write_text(theme.read_text(encoding="utf-8"), encoding="utf-8")
     (out_dir / "site.css").write_text(SITE_CSS.lstrip(), encoding="utf-8")
+    logo = files("apex_market_reader").joinpath(f"static/{LOGO_FILE}")
+    (out_dir / LOGO_FILE).write_bytes(logo.read_bytes())
     data = load_site_data(session)
     index = out_dir / "index.html"
     index.write_text(render_site(session, info, fonts, data=data), encoding="utf-8")
