@@ -189,10 +189,18 @@ def photo(
     *,
     size: str = "",
     eager: bool = False,
+    decorative: bool = False,
 ) -> str:
     """A 3:2 photo slot. Without a photo: the branded placeholder (a fine-line car and
     the make and model in Caslon), never a broken image."""
     cls = f"foto foto--{size}" if size else "foto"
+    if decorative:  # the surrounding link already names the car
+        if src:
+            return (
+                f'<div class="{cls}"><img src="{escape(src)}" alt="" loading="lazy" '
+                'decoding="async" width="1200" height="800"></div>'
+            )
+        return f'<div class="{cls} foto--leeg" aria-hidden="true">{_CAR}</div>'
     if src:
         loading = "eager" if eager else "lazy"
         return (

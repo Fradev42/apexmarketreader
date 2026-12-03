@@ -1654,7 +1654,7 @@ def build_site(
     portfolios = [portfolio(c, fx) for c in clients]
 
     index = out_dir / "index.html"
-    _write(index, render_home(market, portfolios, chrome))
+    _write(index, render_home(market, portfolios, chrome, media, now.date()))
     _write(out_dir / "klanten" / "index.html", render_clients(portfolios, chrome))
     for pf in portfolios:
         base = out_dir / "klanten" / pf.client.slug

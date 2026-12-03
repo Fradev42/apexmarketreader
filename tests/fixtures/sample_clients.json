@@ -55,11 +55,12 @@
             },
             {
               "date": "2026-05-15",
-              "value": 81000
+              "value": 78000
             },
             {
               "date": "2026-11-15",
-              "value": 82000
+              "value": 75500,
+              "note": "Lichte daling; vergelijkbare 911's gingen het voorbije jaar lager weg."
             }
           ],
           "images": [],
@@ -67,7 +68,7 @@
             {
               "date": "2026-11-15",
               "type": "keep",
-              "text": "Stabiele waarde; geen actie nodig. Volgende waardering over zes maanden."
+              "text": "Lichte waardedaling, in lijn met de markt; behouden, geen actie nodig. Volgende waardering over zes maanden."
             },
             {
               "date": "2024-11-15",
@@ -123,11 +124,11 @@
             },
             {
               "date": "2026-05-15",
-              "value": 110000
+              "value": 113000
             },
             {
               "date": "2026-11-15",
-              "value": 112000
+              "value": 116500
             }
           ],
           "images": [],
@@ -229,11 +230,11 @@
             },
             {
               "date": "2026-05-15",
-              "value": 80500
+              "value": 84000
             },
             {
               "date": "2026-11-15",
-              "value": 82000
+              "value": 89500
             }
           ],
           "images": [],
@@ -291,11 +292,11 @@
             },
             {
               "date": "2026-05-15",
-              "value": 126000
+              "value": 128000
             },
             {
               "date": "2026-11-15",
-              "value": 128000
+              "value": 134000
             }
           ],
           "images": [],
@@ -466,11 +467,12 @@
             },
             {
               "date": "2026-05-15",
-              "value": 29500
+              "value": 28500
             },
             {
               "date": "2026-11-15",
-              "value": 29500
+              "value": 27000,
+              "note": "Corrosie aan de dorpels vastgesteld; waarde bijgesteld."
             }
           ],
           "images": [],
@@ -536,11 +538,12 @@
             },
             {
               "date": "2026-05-15",
-              "value": 229000
+              "value": 221000
             },
             {
               "date": "2026-11-15",
-              "value": 230000
+              "value": 214000,
+              "note": "Markt voor recente GT-modellen koelt af."
             }
           ],
           "images": [],
@@ -593,11 +596,12 @@
             },
             {
               "date": "2026-05-15",
-              "value": 60500
+              "value": 57000
             },
             {
               "date": "2026-11-15",
-              "value": 61000
+              "value": 54000,
+              "note": "Ruimer aanbod van vergelijkbare Defenders; vraagprijzen gedaald."
             }
           ],
           "images": [],
@@ -654,11 +658,11 @@
             },
             {
               "date": "2026-05-15",
-              "value": 192000
+              "value": 205000
             },
             {
               "date": "2026-11-15",
-              "value": 195000
+              "value": 219000
             }
           ],
           "images": [],

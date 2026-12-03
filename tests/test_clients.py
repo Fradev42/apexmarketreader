@@ -1,5 +1,6 @@
 """Importing client collections and building their pages (database tests)."""
 
+import datetime as dt
 import json
 import re
 from pathlib import Path
@@ -118,7 +119,7 @@ def test_portfolio_page(session: Session, tmp_path: Path) -> None:
     site = _build(session, tmp_path, media_dir=tmp_path / "no_media")
     html = (site / "klanten/klant-a-collectie-leie/index.html").read_text(encoding="utf-8")
     assert "Fictieve voorbeeldklant" in html
-    assert "€\u00a0608.500" in html  # total indicative value
+    assert "€\u00a0617.500" in html  # total indicative value
     assert "omgerekend, indicatief" in html  # the Jaguar was bought in GBP
     assert '<svg class="lijngrafiek' in html and "<title" in html and "<desc" in html
     assert "<details" in html  # the chart's data table
@@ -173,3 +174,48 @@ def test_build_refuses_real_client_data(session: Session, tmp_path: Path) -> Non
     html = (site / "klanten/klant-x/index.html").read_text(encoding="utf-8")
     assert "Fictieve voorbeeldklant" not in html
     assert "Voorbeelddata" not in (site / "index.html").read_text(encoding="utf-8")
+
+
+def test_home_opens_with_risers_and_fallers(session: Session, tmp_path: Path) -> None:
+    import_csv(session, SAMPLE_CSV, "Sample (fictitious)")
+    load_rates(session, ECB_2025)
+    import_clients(session, SAMPLE_CLIENTS)
+    site = tmp_path / "site"
+    build_site(
+        session,
+        site,
+        BuildInfo(),
+        tmp_path / "no_node_modules",
+        media_dir=tmp_path / "no_media",
+        now=dt.datetime(2026, 12, 3, 12, 0, tzinfo=dt.UTC),
+    )
+    html = (site / "index.html").read_text(encoding="utf-8")
+    assert "De markt en uw collectie" not in html and "uw collectie" not in html
+    assert "Naar de klanten" not in html
+    main = html[html.index("<main") :]
+    assert main.index('<section class="bewegers"') < main.index('id="kern-titel"')
+    assert '<h1 id="bewegers-titel">Stijgers &amp; dalers</h1>' in html
+    # Three periods rendered; 12 months is the default panel and the current tab.
+    for key in ("3m", "12m", "aankoop"):
+        assert f'id="periode-{key}"' in html
+    assert 'class="periode-paneel periode-paneel--standaard" id="periode-12m"' in html
+    assert 'data-periode-link="12m" aria-current="true"' in html
+
+    panel = html[html.index('id="periode-12m"') : html.index('id="periode-aankoop"')]
+    risers = panel[panel.index("bewegers-kolom--stijgers") : panel.index("bewegers-kolom--dalers")]
+    fallers = panel[panel.index("bewegers-kolom--dalers") : panel.index("bewegers-samenvatting")]
+    rise_links = re.findall(r'<a class="beweger" href="(klanten/[^"]+/)">', risers)
+    fall_links = re.findall(r'<a class="beweger" href="(klanten/[^"]+/)">', fallers)
+    assert len(rise_links) == 5 and len(fall_links) >= 3
+    assert set(rise_links).isdisjoint(fall_links)
+    for link in rise_links + fall_links:
+        assert (site / link / "index.html").exists()  # each row opens the car's page
+    assert rise_links[0] == (
+        "klanten/klant-b-collectie-zwin/1990-mercedes-benz-190-e-2-5-16-evolution-ii/"
+    )
+    assert "pil--stijging" in risers and "pil--daling" not in risers
+    assert "\u25b2</span> +15,3\u00a0%" in risers
+    assert "\u25bc</span> \u221210,0\u00a0%" in fallers
+    assert "+€\u00a029.000" in risers and "\u2212€\u00a06.000" in fallers
+    assert "austin-healey" not in panel  # sold
+    assert "Gewaardeerd in deze periode" in panel and "€\u00a01.104.500" in panel

@@ -12,10 +12,16 @@ from apex_market_reader.fx import FxTable
 from apex_market_reader.layout import delta, photo
 from apex_market_reader.models import Client, FxRate, Holding, HoldingValuation
 from apex_market_reader.portfolio import (
+    PERIOD_3M,
+    PERIOD_12M,
+    PERIOD_SINCE_PURCHASE,
+    Portfolio,
     PrivateClientDataError,
     check_publishable,
     holding_comparables,
     holding_view,
+    months_before,
+    movers,
     portfolio,
     private_pages_allowed,
     summarise,
@@ -241,3 +247,119 @@ def test_photo_falls_back_to_the_placeholder() -> None:
     assert "<img" not in empty
     assert 'role="img" aria-label="Nog geen foto van 1987 Porsche 911"' in empty
     assert "foto--leeg" in empty and "Porsche 911</span>" in empty
+
+
+# --------------------------------------------------------------------------- movers
+
+AS_OF = D(2026, 12, 3)
+
+
+def _pf(*holdings: Holding, slug: str = "klant-x") -> Portfolio:
+    client = Client(slug=slug, display_name=slug.upper(), fictitious=True)
+    client.holdings = list(holdings)
+    return portfolio(client, _fx())
+
+
+def _rising(slug: str, start: int, end: int, **kw: object) -> Holding:
+    return _holding(slug, values=((D(2025, 11, 15), start), (D(2026, 11, 15), end)), **kw)  # type: ignore[arg-type]
+
+
+def test_months_before_clamps_the_day() -> None:
+    assert months_before(D(2026, 12, 3), 12) == D(2025, 12, 3)
+    assert months_before(D(2026, 5, 31), 3) == D(2026, 2, 28)
+    assert months_before(D(2026, 1, 15), 3) == D(2025, 10, 15)
+
+
+def test_period_start_is_the_latest_valuation_on_or_before_it() -> None:
+    h = _holding(
+        "a",
+        values=(
+            (D(2025, 5, 15), 80),
+            (D(2025, 12, 3), 90),  # exactly on the 12-month start: used
+            (D(2026, 5, 15), 95),
+            (D(2026, 11, 15), 99),
+        ),
+    )
+    m12 = movers([_pf(h)], PERIOD_12M, AS_OF)
+    (row,) = m12.risers
+    assert (row.start_date, row.start.minor, row.end_date, row.end.minor) == (
+        D(2025, 12, 3),
+        90_00,
+        D(2026, 11, 15),
+        99_00,
+    )
+    assert m12.period_start == D(2025, 12, 3)
+    (row3,) = movers([_pf(h)], PERIOD_3M, AS_OF).risers
+    assert row3.start_date == D(2026, 5, 15)  # latest on or before 3 September 2026
+    # A valuation after as_of is not used as the end value.
+    (early,) = movers([_pf(h)], PERIOD_12M, D(2026, 11, 1)).risers
+    assert early.end_date == D(2026, 5, 15) and early.start_date == D(2025, 5, 15)
+    # ...and over 3 months that leaves one valuation as both start and end: excluded.
+    assert movers([_pf(h)], PERIOD_3M, D(2026, 11, 1)).compared == 0
+
+
+def test_movers_exclusions() -> None:
+    sold = _rising("sold", 100, 150, status=HoldingStatus.SOLD, sold=(D(2026, 11, 20), 150))
+    no_start = _holding("new", values=((D(2026, 6, 1), 50), (D(2026, 11, 15), 60)))
+    one_value = _holding("one", values=((D(2025, 1, 1), 50),))  # start would also be the end
+    flat = _rising("flat", 100, 100)
+    ok = _rising("ok", 100, 110)
+    mv = movers([_pf(sold, no_start, one_value, flat, ok)], PERIOD_12M, AS_OF)
+    assert [m.view.slug for m in mv.risers] == ["ok"]
+    assert mv.fallers == []
+    assert mv.compared == 2  # ok and flat (flat is in neither list)
+    # Total value: every held car's latest value, also those without a start value.
+    assert mv.total_value_minor == (60 + 50 + 100 + 110) * 100
+    assert (mv.change_minor, mv.start_total_minor) == (10_00, 200_00)
+    assert mv.change_pct == pytest.approx(5.0)
+
+
+def test_movers_split_sort_and_tie_breaks() -> None:
+    a = _pf(
+        _rising("up-small", 100, 110),  # +10%, +10
+        _rising("up-big", 1000, 1100, make="Alfa"),  # +10%, +100: same %, more EUR first
+        _rising("up-most", 100, 135),  # +35%
+        _rising("down", 100, 80),  # -20%
+        _rising("down-less", 100, 95),  # -5%
+        slug="klant-a",
+    )
+    b = _pf(_rising("down-tie", 1000, 950, make="Alfa"), slug="klant-b")  # -5%, -50
+    mv = movers([a, b], PERIOD_12M, AS_OF)
+    assert [m.view.slug for m in mv.risers] == ["up-most", "up-big", "up-small"]
+    assert [m.view.slug for m in mv.fallers] == ["down", "down-tie", "down-less"]
+    assert {id(m) for m in mv.risers}.isdisjoint({id(m) for m in mv.fallers})
+    assert mv.fallers[1].client.slug == "klant-b"
+    # Same % and same EUR change: by name.
+    twins = _pf(_rising("z", 100, 110, make="Zeta"), _rising("y", 100, 110, make="Alfa"))
+    assert [m.view.slug for m in movers([twins], PERIOD_12M, AS_OF).risers] == ["y", "z"]
+    many = _pf(*(_rising(f"c{i}", 100, 101 + i) for i in range(7)))
+    assert len(movers([many], PERIOD_12M, AS_OF).risers) == 5
+    with pytest.raises(ValueError, match="unknown period"):
+        movers([a], "6m", AS_OF)
+
+
+def test_movers_since_purchase_and_conversion() -> None:
+    bought_gbp = _holding(
+        "j",
+        cost=82_500,
+        cost_currency="GBP",
+        cost_date=D(2025, 3, 14),
+        values=((D(2026, 11, 15), 95_000),),
+    )
+    no_cost = _rising("n", 100, 120)
+    mv = movers([_pf(bought_gbp, no_cost)], PERIOD_SINCE_PURCHASE, AS_OF)
+    assert mv.period_start is None
+    assert [m.view.slug for m in mv.fallers] == ["j"]  # 95.000 against 99.000 (GBP x 1.2)
+    (j,) = mv.fallers
+    assert (j.start_date, j.start.minor, j.change_minor) == (D(2025, 3, 14), 99_000_00, -4_000_00)
+    assert j.converted and j.start.original_currency == "GBP"
+    assert mv.compared == 1  # the car without an acquisition price has no start value
+    # Without a stored rate the purchase cannot be compared.
+    plain = portfolio(_pf(bought_gbp).client, NO_FX)
+    assert movers([plain], PERIOD_SINCE_PURCHASE, AS_OF).compared == 0
+
+
+def test_precise_percent() -> None:
+    assert nl.signed_percent_precise(12.44) == "+12,4\u00a0%"
+    assert nl.signed_percent_precise(-6.05) == "\u22126,1\u00a0%"
+    assert nl.signed_percent_precise(0.04) == "0,0\u00a0%"

@@ -139,6 +139,15 @@ def signed_percent(pct: float) -> str:
     return f"{'+' if pct > 0 else MINUS}{whole}%"
 
 
+def signed_percent_precise(pct: float) -> str:
+    """``+12,4 %`` / ``\u22126,1 %`` / ``0,0 %``: one decimal, decimal comma, for the movers."""
+    tenths = _round(Decimal(str(abs(pct))) * 10)
+    if tenths == 0:
+        return f"0,0{NBSP}%"
+    text = f"{tenths // 10},{tenths % 10}"
+    return f"{'+' if pct > 0 else MINUS}{text}{NBSP}%"
+
+
 def date(value: dt.date | None) -> str:
     """``3 december 2026``; ``""`` if unknown."""
     if value is None:

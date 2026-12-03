@@ -35,10 +35,17 @@ from apex_market_reader.layout import (
 )
 from apex_market_reader.models import HoldingAdvice
 from apex_market_reader.portfolio import (
+    DEFAULT_PERIOD,
+    PERIOD_3M,
+    PERIOD_12M,
+    PERIOD_SINCE_PURCHASE,
     EurAmount,
     HoldingView,
+    Mover,
+    Movers,
     Portfolio,
     holding_comparables,
+    movers,
 )
 
 STATUS_KIND = {
@@ -185,7 +192,143 @@ def _venue(name: str | None) -> str:
     return name.replace(" (fictitious)", "").replace(" (fictief)", "")
 
 
-def render_home(market: Market, portfolios: Sequence[Portfolio], chrome: Chrome) -> str:
+# --------------------------------------------------------------------------- Stijgers & dalers
+
+PERIOD_TABS = (
+    (PERIOD_3M, "3 maanden"),
+    (PERIOD_12M, "12 maanden"),
+    (PERIOD_SINCE_PURCHASE, "Sinds aankoop"),
+)
+
+
+def _pill(m: Mover) -> str:
+    up = m.change_minor > 0
+    arrow, kind = ("\u25b2", "stijging") if up else ("\u25bc", "daling")
+    return (
+        f'<span class="pil pil--{kind}"><span aria-hidden="true">{arrow}</span> '
+        f"{nl.signed_percent_precise(m.change_pct)}</span>"
+    )
+
+
+def _mover_row(m: Mover, media: Media) -> str:
+    client, view = m.client, m.view
+    image = view.primary_image
+    src = media.url(client.slug, view.slug, image.file_path, "") if image is not None else None
+    start_label = "aankoop" if m.start_date == view.holding.acquisition_date else "waardering"
+    note = f" {converted_note()}" if m.converted else ""
+    return f"""<li><a class="beweger" href="klanten/{client.slug}/{view.slug}/">
+{photo(src, "", view.title, size="beweger", decorative=True)}
+<span class="beweger-tekst"><span class="beweger-naam">{escape(_year_title(view))}</span>
+<span class="beweger-klant">{escape(client.display_name)}</span>
+<span class="beweger-van">van {nl.eur(m.start.minor)} ({start_label} {nl.short_date(m.start_date)})\
+{note}</span></span>
+<span class="beweger-cijfers"><span class="beweger-waarde">{nl.eur(m.end.minor)}</span>
+{_pill(m)}<span class="beweger-euro">{nl.signed_eur(m.change_minor)}</span></span>
+</a></li>"""
+
+
+def _mover_column(kind: str, title: str, items: list[Mover], empty: str, media: Media) -> str:
+    arrow = "\u25b2" if kind == "stijgers" else "\u25bc"
+    body = (
+        f'<ol class="bewegers-lijst">{"".join(_mover_row(m, media) for m in items)}</ol>'
+        if items
+        else f'<p class="bewegers-leeg">{empty}</p>'
+    )
+    return (
+        f'<div class="bewegers-kolom bewegers-kolom--{kind}"><h3 class="bewegers-kolomkop">'
+        f'<span aria-hidden="true">{arrow}</span> {title}</h3>{body}</div>'
+    )
+
+
+def _movers_panel(mv: Movers, label: str, media: Media) -> str:
+    if mv.period_start is None:
+        basis = "Laatste waardering tegenover de aankoopprijs."
+    else:
+        basis = (
+            "Laatste waardering tegenover de laatste waardering op of v\u00f3\u00f3r "
+            f"{nl.date(mv.period_start)}."
+        )
+    change = (
+        f"{nl.signed_eur(mv.change_minor)} ({nl.signed_percent_precise(mv.change_pct)})"
+        if mv.change_pct is not None
+        else "\u2014"
+    )
+    default = " periode-paneel--standaard" if mv.period == DEFAULT_PERIOD else ""
+    return f"""<div class="periode-paneel{default}" id="periode-{mv.period}" \
+data-periode="{mv.period}">
+<h2 class="visueel-verborgen">{label}</h2>
+<p class="bewegers-basis">{basis}</p>
+<div class="bewegers-kolommen">
+{_mover_column("stijgers", "Stijgers", mv.risers, "Geen stijgers in deze periode", media)}
+{_mover_column("dalers", "Dalers", mv.fallers, "Geen dalers in deze periode", media)}
+</div>
+<dl class="bewegers-samenvatting">
+<div><dt>Gewaardeerd in deze periode</dt><dd>{nl.cars(mv.compared)}</dd></div>
+<div><dt>Totale indicatieve waarde, alle collecties</dt>\
+<dd>{nl.eur(mv.total_value_minor)}</dd></div>
+<div><dt>Verandering in de periode</dt><dd>{change}</dd></div>
+</dl>
+</div>"""
+
+
+def movers_band(portfolios: Sequence[Portfolio], as_of: dt.date, media: Media) -> str:
+    """The "Stijgers & dalers" band: every period rendered; JS only switches tabs.
+    Without JS the 12-month view shows and the tabs are anchor links to the others."""
+    tabs = "".join(
+        f'<li><a href="#periode-{key}" data-periode-link="{key}"'
+        f"{' aria-current="true"' if key == DEFAULT_PERIOD else ''}>{label}</a></li>"
+        for key, label in PERIOD_TABS
+    )
+    panels = "".join(
+        _movers_panel(movers(portfolios, key, as_of), label, media) for key, label in PERIOD_TABS
+    )
+    return f"""<section class="bewegers" aria-labelledby="bewegers-titel"><div class="wrap">
+<div class="bewegers-kop">
+<div><h1 id="bewegers-titel">Stijgers &amp; dalers</h1>
+<p class="bewegers-sub">Indicatieve waarde, op basis van adviseurswaarderingen</p></div>
+<nav class="periodes" aria-label="Periode"><ul>{tabs}</ul></nav>
+</div>
+{panels}
+</div></section>"""
+
+
+MOVERS_JS = (
+    """
+(function () {
+  var band = document.querySelector('.bewegers');
+  if (!band) return;
+  var links = band.querySelectorAll('[data-periode-link]');
+  var keys = Array.prototype.map.call(links, function (l) { return l.dataset.periodeLink; });
+  function show(key) {
+    band.setAttribute('data-actief', key);
+    links.forEach(function (l) {
+      if (l.dataset.periodeLink === key) l.setAttribute('aria-current', 'true');
+      else l.removeAttribute('aria-current');
+    });
+  }
+  links.forEach(function (l) {
+    l.addEventListener('click', function (e) {
+      e.preventDefault();
+      show(l.dataset.periodeLink);
+      try { history.replaceState(null, '', '#periode-' + l.dataset.periodeLink); } catch (_) {}
+    });
+  });
+  var hash = location.hash.replace('#periode-', '');
+  show(keys.indexOf(hash) >= 0 ? hash : '"""
+    + DEFAULT_PERIOD
+    + """');
+})();
+"""
+)
+
+
+def render_home(
+    market: Market,
+    portfolios: Sequence[Portfolio],
+    chrome: Chrome,
+    media: Media | None = None,
+    as_of: dt.date | None = None,
+) -> str:
     rows = market.rows
     st = sell_through(rows)
     median = median_result(rows)
@@ -215,19 +358,13 @@ def render_home(market: Market, portfolios: Sequence[Portfolio], chrome: Chrome)
         ]
     )
     cards = "".join(_result_card(r, market.slugs.get(r.id), "") for r in recent_results(rows))
+    band = movers_band(portfolios, as_of or chrome.built_at.date(), media or Media())
     clients_line = (
         f"{len(portfolios)} {'collectie' if len(portfolios) == 1 else 'collecties'} "
         "van voorbeeldklanten"
     )
     body = f"""
-<section class="held"><div class="wrap held-in">
-<p class="bovenschrift">APEX Market Reader</p>
-<h1>De markt en uw collectie, rustig in beeld</h1>
-<p class="intro">Veilingresultaten van klassieke, youngtimer- en recente exclusieve wagens,
-naast de indicatieve waarde van de collecties die wij begeleiden.</p>
-<p class="knoppen"><a class="knop" href="klanten/">Naar de klanten</a>
-<a class="knop knop--tweede" href="markt/">Alle marktresultaten</a></p>
-</div></section>
+{band}
 <section class="sectie sectie--compact" aria-labelledby="kern-titel"><div class="wrap">
 <h2 id="kern-titel" class="sectiekop">De markt in cijfers</h2>
 <div class="kpi-rij kpi-rij--4">{kpis}</div>
@@ -243,8 +380,8 @@ aan de ECB-referentiekoers van de veilingdatum.</p>
 <section class="sectie" aria-labelledby="klanten-titel"><div class="wrap">
 <div class="kaart doorverwijs">
 <div><h2 id="klanten-titel">Klanten</h2>
-<p>Elke collectie als een portefeuille: indicatieve waarde, verloop sinds aankoop,
-verdeling per merk en periode, en onze adviezen per wagen. {escape(clients_line)}.</p></div>
+<p>Per collectie: indicatieve waarde, resultaat sinds aankoop, verdeling per merk en
+periode, en de open adviezen per wagen. {escape(clients_line)}.</p></div>
 <p><a class="knop" href="klanten/">Bekijk de collecties</a></p>
 </div></div></section>"""
     return page(
@@ -253,7 +390,8 @@ verdeling per merk en periode, en onze adviezen per wagen. {escape(clients_line)
         root="",
         active="overzicht",
         chrome=chrome,
-        description="Marktresultaten en collecties van APEX Collection Care (voorbeelddata).",
+        description="Stijgers en dalers in de collecties en marktresultaten (voorbeelddata).",
+        script=MOVERS_JS,
     )
 
 

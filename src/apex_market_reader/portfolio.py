@@ -367,6 +367,151 @@ def allocation(
     return [AllocationRow(k, labels[k], totals[k], totals[k] / grand, floors[k]) for k in keys]
 
 
+# --------------------------------------------------------------------------- movers
+
+PERIOD_3M = "3m"
+PERIOD_12M = "12m"
+PERIOD_SINCE_PURCHASE = "aankoop"
+PERIODS = (PERIOD_3M, PERIOD_12M, PERIOD_SINCE_PURCHASE)
+DEFAULT_PERIOD = PERIOD_12M
+_PERIOD_MONTHS = {PERIOD_3M: 3, PERIOD_12M: 12}
+MOVERS_LIMIT = 5
+
+
+def months_before(day: dt.date, months: int) -> dt.date:
+    """The same day ``months`` calendar months earlier (31 March - 1 month = 28/29 Feb)."""
+    index = day.year * 12 + day.month - 1 - months
+    year, month = divmod(index, 12)
+    month += 1
+    for d in (day.day, 30, 29, 28):
+        try:
+            return dt.date(year, month, d)
+        except ValueError:
+            continue
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
+@dataclass(frozen=True)
+class Mover:
+    """One held car's change in indicative value over a period."""
+
+    client: Client
+    view: HoldingView
+    start_date: dt.date
+    start: EurAmount  # a valuation, or the acquisition price for "since purchase"
+    end_date: dt.date
+    end: EurAmount  # the latest valuation
+    change_minor: int
+    change_pct: float
+
+    @property
+    def converted(self) -> bool:
+        return self.start.converted or self.end.converted
+
+    @property
+    def name(self) -> str:
+        year = self.view.holding.model_year
+        return f"{year} {self.view.full_title}" if year else self.view.full_title
+
+
+@dataclass(frozen=True)
+class Movers:
+    period: str
+    as_of: dt.date
+    period_start: dt.date | None  # None for "since purchase"
+    risers: list[Mover]  # change > 0, highest % first
+    fallers: list[Mover]  # change < 0, lowest % first
+    compared: int  # held cars with a valid start and end value in this period
+    total_value_minor: int  # latest values of all held cars, all collections
+    start_total_minor: int  # sum of the start values of the compared cars
+    change_minor: int  # sum of the changes of the compared cars
+
+    @property
+    def change_pct(self) -> float | None:
+        return self.change_minor / self.start_total_minor * 100 if self.start_total_minor else None
+
+    @property
+    def converted(self) -> bool:
+        return any(m.converted for m in (*self.risers, *self.fallers))
+
+
+def mover(client: Client, view: HoldingView, period: str, as_of: dt.date) -> Mover | None:
+    """The car's change over ``period`` up to ``as_of``, or ``None`` when it has no
+    valid start and end value (or is sold).
+
+    End: the latest valuation on or before ``as_of``. Start: the latest valuation on or
+    before the period start (``as_of`` minus 3 or 12 months), or the acquisition price for
+    "since purchase". A single valuation is never both start and end.
+    """
+    if not view.is_held:
+        return None
+    known = [p for p in view.history if p.value is not None and p.date <= as_of]
+    if not known:
+        return None
+    end = known[-1]
+    assert end.value is not None
+    if period == PERIOD_SINCE_PURCHASE:
+        acquisition, bought = view.acquisition, view.holding.acquisition_date
+        if acquisition is None or bought is None or bought >= end.date:
+            return None
+        start_date, start = bought, acquisition
+    else:
+        cutoff = months_before(as_of, _PERIOD_MONTHS[period])
+        before = [p for p in known if p.date <= cutoff]
+        if not before or before[-1] is end:
+            return None
+        start_date, start = before[-1].date, before[-1].value  # type: ignore[assignment]
+        assert start is not None
+    if start.minor <= 0:
+        return None
+    change = end.value.minor - start.minor
+    return Mover(
+        client, view, start_date, start, end.date, end.value, change, change / start.minor * 100
+    )
+
+
+def movers(
+    portfolios: Sequence[Portfolio],
+    period: str = DEFAULT_PERIOD,
+    as_of: dt.date | None = None,
+    *,
+    limit: int = MOVERS_LIMIT,
+) -> Movers:
+    """Largest rises and falls in indicative value across all collections.
+
+    Risers: change above zero, highest % first; fallers: below zero, lowest % first. Ties
+    go to the larger change in EUR, then the name, so the lists are deterministic. A car
+    without change is in neither list.
+    """
+    if period not in PERIODS:
+        raise ValueError(f"unknown period {period!r}; expected one of {', '.join(PERIODS)}")
+    as_of = as_of or dt.date.today()
+    held = [(pf.client, v) for pf in portfolios for v in pf.held]
+    found = [m for c, v in held if (m := mover(c, v, period, as_of)) is not None]
+
+    def key(m: Mover) -> tuple[float, int, str, str]:
+        return (-abs(m.change_pct), -abs(m.change_minor), m.name, m.client.slug)
+
+    total = 0
+    for _, v in held:
+        latest = [p for p in v.history if p.value is not None and p.date <= as_of]
+        if latest and latest[-1].value is not None:
+            total += latest[-1].value.minor
+    return Movers(
+        period=period,
+        as_of=as_of,
+        period_start=(
+            months_before(as_of, _PERIOD_MONTHS[period]) if period in _PERIOD_MONTHS else None
+        ),
+        risers=sorted((m for m in found if m.change_minor > 0), key=key)[:limit],
+        fallers=sorted((m for m in found if m.change_minor < 0), key=key)[:limit],
+        compared=len(found),
+        total_value_minor=total,
+        start_total_minor=sum(m.start.minor for m in found),
+        change_minor=sum(m.change_minor for m in found),
+    )
+
+
 # --------------------------------------------------------------------------- comparables
 
 
