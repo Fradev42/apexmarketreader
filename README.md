@@ -112,7 +112,7 @@ the tests, ruff and the sample import, then renders a static status report with
 
 The site is generated at build time (no backend, no framework), in Dutch, in the APEX
 Collection Care house style (see [DESIGN.md](DESIGN.md)). Every page shares one layout
-(`layout.py`): the APEX wordmark linking to the overview, the menu *Overzicht · Klanten ·
+(`layout.py`): the APEX Collection Care logo linking to the overview, the menu *Overzicht · Klanten ·
 Markt*, and on the right the *Valuta* selector with an ⓘ tooltip (the exchange-rate
 disclosure), a gear button to *Systeem* and a *Voorbeelddata* pill while all client data is
 fictitious; a footer with the brand, *Gegevens tot* (the latest sale or valuation date) and a

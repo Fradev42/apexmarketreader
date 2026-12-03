@@ -70,10 +70,10 @@ from apex_market_reader.formatting import (
 from apex_market_reader.fx import FxTable
 from apex_market_reader.layout import (
     CURRENCY_SCRIPT,
+    FAVICON_FILE,
     FORMAT_SCRIPT,
-    MONOGRAM_FILE,
+    LOGO_FILE,
     STYLESHEET,
-    WORDMARK_FILE,
     Chrome,
     badge,
     page,
@@ -1565,7 +1565,7 @@ def _copy_assets(out_dir: Path) -> None:
     assets = out_dir / "assets"
     assets.mkdir(parents=True, exist_ok=True)
     (out_dir / STYLESHEET).write_text(stylesheet(), encoding="utf-8")
-    for target in (WORDMARK_FILE, MONOGRAM_FILE, FORMAT_SCRIPT, CURRENCY_SCRIPT):
+    for target in (LOGO_FILE, FAVICON_FILE, FORMAT_SCRIPT, CURRENCY_SCRIPT):
         name = target.split("/")[-1]
         (out_dir / target).write_bytes(static.joinpath(name).read_bytes())
 

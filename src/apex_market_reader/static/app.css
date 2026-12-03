@@ -40,7 +40,7 @@
   min-height: 4.75rem;
 }
 .merk { grid-area: merk; display: inline-flex; align-items: center; min-height: 3rem; }
-.merk img { width: 7.5rem; height: auto; }
+.merk img { width: 17rem; height: auto; }  /* APEX cap height about 1.35rem */
 .merk:hover { opacity: 0.85; }
 .hoofdmenu { grid-area: menu; }
 .hoofdmenu ul {
@@ -115,7 +115,7 @@
   .hoofdmenu a { min-height: 3rem; }
 }
 @media (max-width: 30em) {
-  .merk img { width: 6.5rem; }
+  .merk img { width: 13rem; }
   .hoofdmenu a { padding: 0 0.7rem; }
 }
 
@@ -132,8 +132,7 @@ main:has(> .sectie--vlak:last-child) { background: var(--kleur-vlak); }  /* no t
   display: inline-flex; align-items: baseline; gap: 0.6rem; color: var(--kleur-tekst-zacht);
   text-decoration: none; min-height: 2.75rem; align-items: center;
 }
-.voet-merk img { width: 4.5rem; height: auto; }
-.voet-merk span { font-family: var(--font-titel); font-size: 1rem; }
+.voet-merk img { width: 12rem; height: auto; }
 .voet-meta {
   display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1.5rem; margin: 0;
   max-width: none; color: var(--kleur-tekst-zacht); font-size: var(--klein);

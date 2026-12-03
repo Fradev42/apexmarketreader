@@ -56,16 +56,16 @@ def test_build_site(session: Session, tmp_path: Path) -> None:
     assert ">abcdef1</a>" in build and f"v{__version__}" in build and "UTC" in build
     assert (site / "_headers").exists()
     assert "noindex" in (site / "_headers").read_text(encoding="utf-8")
-    # One stylesheet, the wordmark linking home and the sample-data badge.
+    # One stylesheet, the logo linking home and the sample-data badge.
     header = home[home.index("<header") : home.index("</header>")]
     assert '<a class="merk" href="./">' in header
-    assert 'src="assets/apex-wordmark.svg"' in header
+    assert 'src="assets/apex-logo.svg"' in header
     assert "Voorbeelddata" in header
     assert '<meta name="robots" content="noindex,nofollow">' in home
     assert '<link rel="stylesheet" href="assets/apex.css">' in home
     css = (site / "assets" / "apex.css").read_text(encoding="utf-8")
     assert "--kleur-accent: #1f3a2e" in css
-    assert (site / "assets" / "apex-wordmark.svg").read_text(encoding="utf-8").startswith("<svg")
+    assert (site / "assets" / "apex-logo.svg").read_text(encoding="utf-8").startswith("<svg")
     assert '<footer class="voet">' in home and "Frades" not in home  # no trade-name line
 
 

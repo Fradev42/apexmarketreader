@@ -1,6 +1,6 @@
 """The shared page layout and the building blocks every page uses.
 
-One base layout (:func:`page`): the top bar with the APEX wordmark (top left, links home),
+One base layout (:func:`page`): the top bar with the APEX logo (top left, links home),
 the main navigation with the active page marked and, on the right, the currency selector
 with an ⓘ tooltip (the exchange-rate disclosure), a gear button to the system page and the
 "Voorbeelddata" pill; then the content; then a calm footer (brand, data date, Systeem).
@@ -33,8 +33,8 @@ from apex_market_reader.money import (
     titled,
 )
 
-WORDMARK_FILE = "assets/apex-wordmark.svg"  # the APEX letters of the official logo
-MONOGRAM_FILE = "assets/apex-monogram.svg"  # its "A", for the favicon
+LOGO_FILE = "assets/apex-logo.svg"  # the official logo: APEX | Collection Care, horizontal
+FAVICON_FILE = "assets/apex-favicon.svg"  # its "A" on a rounded brand-green square
 STYLESHEET = "assets/apex.css"
 FORMAT_SCRIPT = "assets/opmaak.js"  # formatting (twin of formatting.py)
 CURRENCY_SCRIPT = "assets/valuta.js"
@@ -47,8 +47,8 @@ HEAD_SCRIPT = (
     "d.setAttribute('data-valuta-wacht','');"
     "setTimeout(function(){d.removeAttribute('data-valuta-wacht')},2000)}}catch(e){}})();"
 )
-# The wordmark's viewBox is 174.37 x 40.36.
-WORDMARK_WIDTH, WORDMARK_HEIGHT = 174, 40
+# The logo's viewBox is 506.51 x 40.36.
+LOGO_WIDTH, LOGO_HEIGHT = 507, 40
 
 NAV = (
     ("overzicht", "Overzicht", ""),
@@ -197,8 +197,8 @@ def _topbar(root: str, active: str, chrome: Chrome) -> str:
     )
     return f"""<header class="topbalk">
 <div class="wrap topbalk-in">
-<a class="merk" href="{root or "./"}"><img src="{root}{WORDMARK_FILE}"
-  alt="APEX — naar het overzicht" width="{WORDMARK_WIDTH}" height="{WORDMARK_HEIGHT}"></a>
+<a class="merk" href="{root or "./"}"><img src="{root}{LOGO_FILE}"
+  alt="APEX Collection Care — naar het overzicht" width="{LOGO_WIDTH}" height="{LOGO_HEIGHT}"></a>
 <nav class="hoofdmenu" aria-label="Hoofdmenu"><ul>{"".join(items)}</ul></nav>
 <div class="topbalk-meta"><div class="valuta-groep">{selector()}{info}</div>{gear}{sample}</div>
 </div>
@@ -214,8 +214,8 @@ def _footer(root: str, chrome: Chrome) -> str:
     )
     return f"""<footer class="voet">
 <div class="wrap voet-in">
-<a class="voet-merk" href="{root or "./"}"><img src="{root}{WORDMARK_FILE}" alt="APEX"
-  width="{WORDMARK_WIDTH}" height="{WORDMARK_HEIGHT}"><span>Collection Care</span></a>
+<a class="voet-merk" href="{root or "./"}"><img src="{root}{LOGO_FILE}"
+  alt="APEX Collection Care" width="{LOGO_WIDTH}" height="{LOGO_HEIGHT}"></a>
 <p class="voet-meta"><span>{until}</span><a href="{root}{SYSTEM[2]}">Systeem</a></p>
 </div>
 </footer>"""
@@ -244,7 +244,7 @@ def page(
 <meta name="robots" content="noindex,nofollow">
 {meta}<title>{escape(title)} · APEX Collection Care</title>
 <script>{HEAD_SCRIPT}</script>
-<link rel="icon" href="{root}{MONOGRAM_FILE}" type="image/svg+xml">
+<link rel="icon" href="{root}{FAVICON_FILE}" type="image/svg+xml">
 {fonts}<link rel="stylesheet" href="{root}{STYLESHEET}">
 </head>
 <body>
