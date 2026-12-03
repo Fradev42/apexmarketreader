@@ -46,7 +46,7 @@ from apex_market_reader.normalise.schemas import (
 
 # Written to raw_documents.parser_version_applied; bump when normalisation changes so
 # documents parsed by an older version can be found and re-run.
-PARSER_VERSION = "csv-2"
+PARSER_VERSION = "csv-3"
 CSV_CONTENT_TYPE = "text/csv"
 
 

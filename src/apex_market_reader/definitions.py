@@ -95,8 +95,9 @@ DEFINITIONS: tuple[Definition, ...] = (
     Definition(
         "restauratiestatus",
         "Restauratiestatus",
-        "Hoe de wagen er volgens de bron bij staat: origineel, gedeeltelijk of volledig "
-        "gerestaureerd, restomod (gerestaureerd met moderne techniek), of niet vermeld.",
+        "Hoe de wagen er volgens de bron bij staat: concoursstaat, origineel, gedeeltelijk of "
+        "volledig gerestaureerd, restomod (gerestaureerd met moderne techniek), "
+        "restauratieproject (nog te restaureren), of niet vermeld.",
         "Markt, lotpagina's, Klanten",
     ),
     Definition(

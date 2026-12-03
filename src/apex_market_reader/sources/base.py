@@ -17,8 +17,8 @@ An adapter knows one source. The runner (``sources/runner.py``) drives it:
 rebuild every observation without network access.
 
 Adapters that fetch over HTTP (``uses_network = True``) must use the client they are
-given (robots.txt, rate limit, cache) and state when the source's terms and robots.txt
-were checked; the runner refuses to fetch from a source without both dates.
+given (robots.txt, rate limit, cache), and their ``name`` must be a key of the source
+registry (``sources/registry.py``); the runner refuses to fetch unless that entry allows it.
 """
 
 import datetime as dt
@@ -67,9 +67,6 @@ class SourceAdapter(ABC):
     record_type: ClassVar[RecordType] = RecordType.AUCTION_LOT
     uses_network: ClassVar[bool] = False
     base_url: ClassVar[str | None] = None
-    #: When the source's terms of use and robots.txt were last read (see docs/sources.md).
-    terms_checked: ClassVar[dt.date | None] = None
-    robots_checked: ClassVar[dt.date | None] = None
 
     def __init__(self, source_name: str) -> None:
         #: The ``sources.name`` this adapter writes to.

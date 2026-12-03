@@ -3,53 +3,83 @@
 How APEX Market Reader gets auction results, which sources may be fetched automatically,
 and the CSV template for results collected by hand.
 
-## Research: candidate auction sources (3 December 2026)
+## Research: candidate auction sources
 
-**Status: nothing could be verified.** Every request to these sites was refused by the
-network policy of the environment the research ran in (the proxy refused the connection
-before reaching the site; the web-fetch tool could not resolve the hosts either). No
-robots.txt, terms of use, API documentation or results page was read for any of them.
-Nothing below is filled in from memory: every cell that needs a page that was not read
-says **unverified**.
+**Status on 3 December 2026: no source is eligible.** Two are excluded, one is not
+eligible, five are unverified. The first, automated check that day was blocked by the
+work environment's network; the findings below come from a manual check the same day.
+Only what was actually read is recorded: "—" in a "checked on" column means that item
+was not read. The same facts are machine-readable in
+[`src/apex_market_reader/sources/registry.py`](../src/apex_market_reader/sources/registry.py),
+which the software enforces (see "Source registry" below); keep the two in step.
 
-| Source | URL checked | API/feed | robots.txt verdict | ToS verdict | Technical notes | Recommendation |
-|---|---|---|---|---|---|---|
-| RM Sotheby's | `https://rmsothebys.com/robots.txt`, `https://www.rmsothebys.com/robots.txt` (not reachable) | unverified | unverified | unverified | unverified (server-rendered or JS not checked) | Not eligible until verified |
-| Bonhams | `https://www.bonhams.com/robots.txt` (not reachable) | unverified | unverified | unverified | unverified | Not eligible until verified |
-| Gooding | `https://www.goodingco.com/robots.txt` (not reachable) | unverified | unverified | unverified | unverified | Not eligible until verified |
-| Broad Arrow | `https://www.broadarrowauctions.com/robots.txt` (not reachable) | unverified | unverified | unverified | unverified | Not eligible until verified |
-| Artcurial | `https://www.artcurial.com/robots.txt` (not reachable) | unverified | unverified | unverified | unverified | Not eligible until verified |
-| Collecting Cars | `https://collectingcars.com/robots.txt` (not reachable) | unverified | unverified | unverified | unverified | Not eligible until verified |
-| Bring a Trailer | `https://bringatrailer.com/robots.txt` (not reachable) | unverified | unverified | unverified | unverified | Not eligible until verified |
-| Catawiki | `https://www.catawiki.com/robots.txt` (not reachable) | unverified | unverified | unverified | unverified | Not eligible until verified |
+| Source | Site | API / feed | robots.txt | robots.txt checked on | Terms of use | Terms checked on | Status |
+|---|---|---|---|---|---|---|---|
+| Artcurial | artcurial.com | unverified | Disallows `/motorcars`, `/en/motorcars` and `/fr/motorcars` (and their subpaths) for `User-agent: *` | 2026-12-03 | unverified | — | **excluded** |
+| Catawiki | catawiki.com | unverified | unverified | — | General Terms valid from 2026-09-15, Article 9, explicitly prohibit scraping the website | 2026-12-03 | **excluded** |
+| Gooding Christie's (owned by Christie's) | goodingco.com | unverified | `Allow: /` for `User-agent: *`, no Disallow rules | 2026-12-03 | could not be retrieved | — | **not eligible** |
+| RM Sotheby's | rmsothebys.com | unverified | could not be retrieved | — | could not be retrieved | — | unverified |
+| Bonhams | bonhams.com | unverified | could not be retrieved | — | could not be retrieved | — | unverified |
+| Broad Arrow | broadarrowauctions.com | unverified | could not be retrieved | — | could not be retrieved | — | unverified |
+| Collecting Cars | collectingcars.com | unverified | could not be retrieved | — | could not be retrieved | — | unverified |
+| Bring a Trailer | bringatrailer.com | unverified | could not be retrieved | — | could not be retrieved | — | unverified |
 
-### Recommendation
+Statuses:
 
-**No auction-house adapter is built.** A source qualifies only when its robots.txt
-allows the results/lot pages *and* its terms do not prohibit automated access; neither
-could be established for any candidate, so none qualifies. Until then, auction results
-come in through the CSV template below.
+- **excluded**: robots.txt or the terms rule out automated access. Never fetched.
+- **unverified**: robots.txt and/or the terms could not be read.
+- **not eligible**: checked, but something still stands in the way (Gooding: robots.txt
+  allows it, the terms are unknown).
+- **eligible**: robots.txt and the terms were both read on a recorded date, and both
+  allow automated access to the results pages.
 
-To finish the research:
+The Catawiki clause is recorded as a paraphrase of Article 9; the verbatim wording was
+not copied at the check.
 
-1. Allow these hosts in the environment's network settings (or do the check from a
-   normal browser): `rmsothebys.com`, `www.rmsothebys.com`, `www.bonhams.com`,
-   `www.goodingco.com`, `www.broadarrowauctions.com`, `www.artcurial.com`,
-   `collectingcars.com`, `bringatrailer.com`, `www.catawiki.com`.
-2. For each source, read robots.txt (the `User-agent: *` group and any group that would
-   match the APEX user agent), the website terms of use (look for clauses on robots,
-   scraping, data mining, and reuse of content), any mention of an API, data feed or
-   licence, and the HTML of one past lot page (are the result fields in the server
-   response, or only filled in by JavaScript?).
-3. Fill in the table, quoting the relevant terms clause verbatim (under 30 words), with
-   the date read. Prefer an official API, feed or licence where one exists; ask the
-   auction house for permission when the terms are unclear.
-4. Only then build an adapter (see "Adding a source adapter"), and record the dates in
-   the adapter's `terms_checked` / `robots_checked`. The runner refuses to fetch from a
-   source without both. Keep the first live run to `--limit 20` or fewer.
+### Decision
+
+**No automated adapter is built** until a source is eligible, or we hold written
+permission or a licence for it. Until then, auction results come in through the CSV
+template below.
 
 A source that needs a login, a paywall, a CAPTCHA or passing bot protection does not
-qualify, whatever its terms say.
+qualify, whatever its terms say. To move a source forward, read its robots.txt and terms
+(clauses on robots, scraping, data mining and reuse), note any API, feed or licence and
+whether a past lot page carries its result in the server's HTML, then update this table
+and the registry with the date read. Keep the first live run to `--limit 20` or fewer.
+
+### Permission requests
+
+Asking directly is the route for sources whose terms could not be read. Fill in a row
+when contact is made, and record the outcome in the registry (`permission`: `requested`,
+`granted` or `licence`).
+
+| Source | Contact date | Contact | Outcome |
+|---|---|---|---|
+| RM Sotheby's | | | |
+| Bonhams | | | |
+| Gooding Christie's | | | |
+
+### Source registry
+
+`sources/registry.py` holds one entry per source: `key` (the CLI name), `name`, `site`,
+`status`, `reason`, `robots_checked_at`, `terms_checked_at` and `permission` (`none`,
+`requested`, `granted`, `licence`). It refuses to load an `eligible` entry without both
+check dates. Fetching is refused, before any network request:
+
+- for an **excluded** source, always, even when it is named on the command line and even
+  if permission is recorded. Once permission or a licence covers it, change its status
+  and reason first;
+- for an **unverified** or **not eligible** source, unless `permission` is `granted` or
+  `licence`;
+- for an HTTP adapter whose name is not in the registry.
+
+```text
+$ apex-mr ingest artcurial
+error: artcurial: excluded: robots.txt disallows /motorcars, /en/motorcars and /fr/motorcars for User-agent *
+$ apex-mr ingest bonhams
+error: bonhams: unverified: robots.txt and terms of use could not be retrieved (permission: none)
+```
 
 ## How ingestion works
 
@@ -93,10 +123,12 @@ Images are never downloaded; an adapter may keep image URLs in the raw page.
 
 ### Adding a source adapter
 
-1. Finish the research row above for the source. It must qualify.
-2. Subclass `SourceAdapter` (`src/apex_market_reader/sources/base.py`): set `name`,
-   `parser_version`, `source_type`, `access_method`, `uses_network = True`, `base_url`,
-   `terms_checked` and `robots_checked`; implement `discover`, `fetch` and `parse`.
+1. The source must be eligible, or have permission `granted` or `licence`, in the
+   research table and in `sources/registry.py`.
+2. Subclass `SourceAdapter` (`src/apex_market_reader/sources/base.py`): set `name` (the
+   registry key), `parser_version`, `source_type`, `access_method`, `uses_network = True`
+   and `base_url`; implement `discover`, `fetch` and `parse`. The runner copies the
+   registry's check dates onto the `sources` row.
    `parse` returns a row in the CSV column vocabulary (strings, `None` when the page
    does not clearly state it); the shared `normalise` validates it exactly like a CSV
    row. Extract chassis/VIN, engine number, matching numbers, restoration status and
@@ -133,7 +165,7 @@ auction lot. Leave a cell empty when the source does not state it. The full rule
 | `price_includes_premium` | `yes` if the price includes the buyer's premium, `no` if it is the hammer price, empty if not stated. |
 | `buyers_premium_rate` | Percentage, if stated. |
 | `matching_numbers` | `yes` / `no` / empty. |
-| `restoration_status` | `original`, `partially restored`, `fully restored`, `restomod`, or empty. |
+| `restoration_status` | `concours`, `original`, `partially restored`, `fully restored` (or `restored`), `restomod`, `project`, or empty. Not case-sensitive. |
 | `condition_notes`, `colour_exterior`, `colour_interior` | Free text. |
 | `steering`, `transmission` | `LHD`/`RHD`; e.g. `5-speed manual`, `automatic`. |
 | `number_of_owners` | Whole number, if stated. |

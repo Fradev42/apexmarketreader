@@ -109,7 +109,7 @@ silently mapped to the wrong status.
 | Column | Format | Notes |
 |---|---|---|
 | `matching_numbers` | `yes` / `no` / empty | Empty means `unknown`. |
-| `restoration_status` | `original` (or `unrestored`), `partially restored`, `fully restored` (or `restored`), `restomod`, empty | |
+| `restoration_status` | `concours`, `original` (or `unrestored`), `partially restored`, `fully restored` (or `restored`), `restomod`, `project` (needs restoration), empty | Not case-sensitive. |
 | `condition_notes` | text | |
 | `colour_exterior`, `colour_interior` | text | |
 | `steering` | `LHD` / `RHD` / empty | |

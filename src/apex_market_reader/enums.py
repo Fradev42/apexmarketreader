@@ -103,10 +103,12 @@ class TriState(StrEnum):
 
 
 class RestorationStatus(StrEnum):
+    CONCOURS = "concours"  # restored or kept to concours standard, as the source says
     ORIGINAL = "original"
     PARTIALLY_RESTORED = "partially_restored"
     FULLY_RESTORED = "fully_restored"
     RESTOMOD = "restomod"
+    PROJECT = "project"  # needs restoration
     UNKNOWN = "unknown"
 
 

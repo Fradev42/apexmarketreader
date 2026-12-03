@@ -15,6 +15,7 @@
 
 import datetime as dt
 import hashlib
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from sqlalchemy import select
@@ -37,12 +38,13 @@ from apex_market_reader.sources.http import (
     PoliteHttpClient,
     RobotsDisallowed,
 )
+from apex_market_reader.sources.registry import REGISTRY, RegistryEntry, fetch_refusal
 
 MAX_LOGGED_ERRORS = 100
 
 
-class SourceNotCleared(Exception):
-    """The source's terms or robots.txt have not been checked: nothing is fetched."""
+class SourceRefused(Exception):
+    """The source registry does not allow fetching from this source: nothing is fetched."""
 
 
 @dataclass
@@ -73,23 +75,29 @@ def _digest(fetched: Fetched) -> str:
     return hashlib.sha256((fetched.content_text or "").encode("utf-8")).hexdigest()
 
 
-def _source_for(session: Session, adapter: SourceAdapter) -> Source:
+def _at(day: dt.date | None) -> dt.datetime | None:
+    return None if day is None else dt.datetime.combine(day, dt.time(), dt.UTC)
+
+
+def _source_for(
+    session: Session, adapter: SourceAdapter, registry: Mapping[str, RegistryEntry]
+) -> Source:
+    entry: RegistryEntry | None = None
+    if adapter.uses_network:
+        # Before anything else, so a refused source never touches the database or network.
+        entry = registry.get(adapter.name)
+        refusal = fetch_refusal(entry, adapter.name)
+        if refusal is not None:
+            raise SourceRefused(f"{adapter.name}: {refusal}")
     source = get_or_create_source(
         session, adapter.source_name, adapter.source_type, adapter.access_method
     )
     if source.base_url is None and adapter.base_url:
         source.base_url = adapter.base_url
-    # Dates come from the research in docs/sources.md, written down in the adapter.
-    if source.terms_checked_at is None and adapter.terms_checked is not None:
-        source.terms_checked_at = dt.datetime.combine(adapter.terms_checked, dt.time(), dt.UTC)
-    if source.robots_checked_at is None and adapter.robots_checked is not None:
-        source.robots_checked_at = dt.datetime.combine(adapter.robots_checked, dt.time(), dt.UTC)
-    if adapter.uses_network and (
-        source.terms_checked_at is None or source.robots_checked_at is None
-    ):
-        raise SourceNotCleared(
-            f"source {source.name!r}: terms and robots.txt not checked; nothing is fetched"
-        )
+    if entry is not None:
+        # The check dates live in the registry (docs/sources.md); mirror them on the row.
+        source.robots_checked_at = _at(entry.robots_checked_at)
+        source.terms_checked_at = _at(entry.terms_checked_at)
     return source
 
 
@@ -159,14 +167,16 @@ def ingest(
     client: PoliteHttpClient | None = None,
     limit: int | None = None,
     dry_run: bool = False,
+    registry: Mapping[str, RegistryEntry] = REGISTRY,
 ) -> IngestResult:
     """Run ``adapter`` once. Commits at the end (or rolls everything back for a dry run).
 
-    Raises ``SourceNotCleared`` or ``UserAgentMissing`` before anything is fetched.
+    An HTTP adapter runs only when the source registry allows it (``registry.py``).
+    Raises ``SourceRefused`` or ``UserAgentMissing`` before anything is fetched.
     """
     if limit is not None and limit < 1:
         raise ValueError("limit must be at least 1")
-    source = _source_for(session, adapter)
+    source = _source_for(session, adapter, registry)
     if adapter.uses_network and client is None:
         client = PoliteHttpClient.from_settings()
     result = IngestResult(adapter.name, source.name, dry_run)

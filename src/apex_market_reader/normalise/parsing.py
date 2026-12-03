@@ -323,6 +323,8 @@ _RESTORATION_WORDS: dict[str, RestorationStatus] = {
     "restomod": RestorationStatus.RESTOMOD,
     "resto-mod": RestorationStatus.RESTOMOD,
     "modified": RestorationStatus.RESTOMOD,
+    "concours": RestorationStatus.CONCOURS,
+    "project": RestorationStatus.PROJECT,
 }
 
 

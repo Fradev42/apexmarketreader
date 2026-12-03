@@ -33,10 +33,12 @@ ADVICE_LABELS = {
 }
 TRISTATE_LABELS = {TriState.YES: "Ja", TriState.NO: "Nee", TriState.UNKNOWN: "Onbekend"}
 RESTORATION_LABELS = {
+    RestorationStatus.CONCOURS: "Concoursstaat",
     RestorationStatus.ORIGINAL: "Origineel",
     RestorationStatus.PARTIALLY_RESTORED: "Gedeeltelijk gerestaureerd",
     RestorationStatus.FULLY_RESTORED: "Volledig gerestaureerd",
     RestorationStatus.RESTOMOD: "Restomod",
+    RestorationStatus.PROJECT: "Restauratieproject",
     RestorationStatus.UNKNOWN: "Onbekend",
 }
 

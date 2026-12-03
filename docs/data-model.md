@@ -66,7 +66,7 @@ What was received, unchanged. This was `raw_records`.
 | `content_hash` | SHA-256 in lowercase hex. **Unique across all sources**, so the same evidence is stored once. |
 | `record_type` | `auction_lot`, `listing` or `private_sale`, as a hint before parsing. |
 | `origin` | For example `file.csv:row 12`. |
-| `parser_version_applied` | Version of the parser that last ran on the document. The CSV importer writes `csv-2` (`csv-1` before "bid to" was accepted). |
+| `parser_version_applied` | Version of the parser that last ran on the document. The CSV importer writes `csv-3` (`csv-2` before `concours`/`project`, `csv-1` before "bid to"). |
 | `normalisation_status`, `normalisation_error`, `normalised_at` | Outcome of the last parse. |
 
 Fetched documents are indexed on `(source_id, url)` (migration 0005), so a re-run of an
@@ -85,6 +85,9 @@ One row per `apex-mr ingest` run (migration 0005); see [sources.md](sources.md).
 | `errors` (JSONB), `error` | Per-item failures `[{"item", "reason"}]` (first 100), and why the run stopped. |
 
 Dry runs (`--dry-run`) are rolled back and leave no row.
+
+Migration 0006 adds `concours` and `project` to `restoration_status` on `observations` and
+`holdings` (a downgrade maps both to `unknown`).
 
 ### `taxonomy_nodes`
 

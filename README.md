@@ -338,7 +338,7 @@ src/apex_market_reader/
   importer.py        import_csv, renormalise, and the shared normalise/upsert step
   sources/           ingestion: base.py (adapter interface), http.py (polite client:
                      robots.txt, rate limit, retries, cache), runner.py (ingest, reparse),
-                     csv_source.py
+                     csv_source.py, registry.py (which sites may be fetched, and why)
   cli.py             `apex-mr` command
   api.py             FastAPI app (/health)
   dashboard.py       figures for the dashboard (sell-through, completeness, …)

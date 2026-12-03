@@ -174,6 +174,8 @@ def test_parse_tristate(raw: str, expected: TriState) -> None:
 def test_other_vocabularies() -> None:
     assert p.parse_restoration_status("Fully Restored") is RestorationStatus.FULLY_RESTORED
     assert p.parse_restoration_status("resto-mod") is RestorationStatus.RESTOMOD
+    assert p.parse_restoration_status("Concours") is RestorationStatus.CONCOURS
+    assert p.parse_restoration_status(" project ") is RestorationStatus.PROJECT
     assert p.parse_restoration_status("") is RestorationStatus.UNKNOWN
     assert p.parse_steering("RHD") is Steering.RHD
     assert p.parse_transmission("5-speed manual") is Transmission.MANUAL

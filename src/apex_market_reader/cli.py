@@ -70,9 +70,17 @@ def _make_adapter(args: argparse.Namespace):  # -> SourceAdapter
 
 
 def _cmd_ingest(args: argparse.Namespace) -> int:
+    from apex_market_reader.sources import ADAPTERS
     from apex_market_reader.sources.http import UserAgentMissing
-    from apex_market_reader.sources.runner import SourceNotCleared, ingest
+    from apex_market_reader.sources.registry import REGISTRY, fetch_refusal
+    from apex_market_reader.sources.runner import SourceRefused, ingest
 
+    if args.adapter not in ADAPTERS:
+        # A registered source without an adapter: say why, and never fetch anything.
+        refusal = fetch_refusal(REGISTRY.get(args.adapter), args.adapter)
+        reason = refusal or "allowed by the registry, but no adapter is built for it yet"
+        print(f"error: {args.adapter}: {reason}", file=sys.stderr)
+        return 2
     try:
         adapter = _make_adapter(args)
     except ValueError as exc:
@@ -85,7 +93,7 @@ def _cmd_ingest(args: argparse.Namespace) -> int:
     with make_session_factory(engine)() as session:
         try:
             r = ingest(session, adapter, limit=args.limit, dry_run=args.dry_run)
-        except (SourceNotCleared, UserAgentMissing, ValueError) as exc:
+        except (SourceRefused, UserAgentMissing, ValueError) as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 2
     label = " (dry run: nothing written)" if r.dry_run else f" (run {r.run_id})"
@@ -210,10 +218,18 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     from apex_market_reader.sources import ADAPTERS
+    from apex_market_reader.sources.registry import REGISTRY
 
     ing = sub.add_parser("ingest", help="fetch a source, store raw documents, normalise")
     sources_help = f"one of: {', '.join(sorted(ADAPTERS))} (see docs/sources.md)"
-    ing.add_argument("adapter", choices=sorted(ADAPTERS), metavar="source", help=sources_help)
+    known = sorted(set(ADAPTERS) | set(REGISTRY))
+    ing.add_argument(
+        "adapter",
+        choices=known,
+        metavar="source",
+        help=f"{sources_help}; registered sites ({', '.join(sorted(REGISTRY))}) are "
+        "refused unless sources/registry.py allows them",
+    )
     ing.add_argument("path", type=Path, nargs="?", help="the file, for the csv source")
     ing.add_argument("--source-name", default=None, help="sources.name to write to")
     ing.add_argument("--limit", type=int, default=None, help="at most N items")
