@@ -21,6 +21,10 @@
   /* Tooltip bubble, the active-tab line and the footer. */
   --kleur-tooltip: #1e1e1e;              --kleur-tooltip-tekst: #f7f4ee;
   --tab-actief: 3px solid var(--kleur-accent-2);
+  /* Section drawer: its width and the dimmed page behind it on small screens. */
+  --lade-breedte: 13.5rem;  /* 256 px at the 19 px desktop size */
+  --kleur-dim: rgb(30 30 30 / 0.45);
+  --schaduw-lade: 0 0 24px rgb(30 30 30 / 0.25);
   --voet-ruimte: 1.75rem;
 }
 
@@ -603,17 +607,8 @@ html[data-valuta-wacht] .money { visibility: hidden; }
 .autokaart > .foto:not(.foto--leeg) { aspect-ratio: 16 / 9; max-height: 13rem; }
 
 /* ── System page (system_page.py) ───────────────────────────
-   Calm reference layout: a table of contents, one section per subject, tables with
-   right-aligned tabular numbers, <details> for long lists. No JavaScript needed. */
-.inhoudstafel { margin-top: var(--ruimte-3); }
-.inhoudstafel ol {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
-  gap: 0.1rem 1.5rem; margin: 0; padding-left: 1.4rem; max-width: none;
-}
-.inhoudstafel a { display: inline-flex; align-items: center; min-height: 2.5rem; }
-.naar-boven { margin: var(--ruimte-3) 0 0; font-size: var(--klein); }
-:where(#samenvatting, #instellingen, #build, #bronnen, #datastroom, #kwaliteit, #fouten,
-  #taxonomie, #klantdata, #koersen, #methode, #opdrachten, #schema) { scroll-margin-top: 1rem; }
+   Calm reference layout in a section drawer (below): one card per subject, tables with
+   right-aligned tabular numbers, <details> for long lists. */
 .status-regel { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem;
   font-size: 1.1rem; margin: 0 0 var(--ruimte-3); max-width: var(--leesbreedte); }
 .tabel td.bedrag, .tabel th.bedrag { font-variant-numeric: tabular-nums; }
@@ -672,10 +667,11 @@ html[data-valuta-wacht] .money { visibility: hidden; }
 .begrippen dd { margin: 0.15rem 0 0; }
 code.gebruik { white-space: normal; word-break: break-word; }
 
-/* Schema: one <details> per table, two columns on wide screens. Normal weight, a custom
-   chevron that turns on open, the column and row counts on the right. */
+/* Schema: one <details> per table, in one column (two would cut the tables short beside
+   the section drawer). Normal weight, a custom chevron that turns on open, the column and
+   row counts on the right. */
 .schema-raster { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 2rem; }
-@media (min-width: 64em) { .schema-raster { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
+
 .schema { border-top: 1px solid var(--kleur-lijn); }
 .schema > summary {
   display: flex; align-items: center; gap: 0.75rem; min-height: 2.75rem; padding: 0.35rem 0;
@@ -697,4 +693,132 @@ code.gebruik { white-space: normal; word-break: break-word; }
 .schema-uitleg { margin: 0.25rem 0 0.5rem; }
 .schema .tabel-wrap { margin-bottom: 1rem; }
 @media (prefers-reduced-motion: reduce) { .schema > summary::before { transition: none; } }
-@media (min-width: 48em) { .tegels.tegels--samenvatting { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* ── Page with section drawer (layout.drawer_page) ──────────
+   Without JS: the drawer is a plain list, a left column on wide screens and on top on
+   narrow ones. With JS (html.js, static/lade.js): wide = a sticky column that the "Inhoud"
+   button collapses (html[data-lade-dicht]); narrow = closed, sliding in over the page.
+   64em = 1024 px (media-query em ignore the root size). */
+.lade-pagina {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 2rem;
+  width: 100%; max-width: calc(var(--paginabreedte) + var(--lade-breedte) + 2rem);
+  margin-inline: auto; padding-inline: var(--rand); padding-bottom: var(--ruimte-4);
+}
+.lade-inhoud { min-width: 0; container-type: inline-size; }
+.lade { padding-block: var(--ruimte-3); }
+.lade-kop { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.lade-titel {
+  font-family: var(--font-tekst); font-size: var(--klein); font-weight: 650; margin: 0;
+  color: var(--kleur-tekst-zacht); padding-left: 0.75rem;
+}
+.lade-sluit, .lade-knop[hidden] { display: none; }
+.lade-groep {
+  font-family: var(--font-tekst); font-size: var(--klein); font-weight: 600;
+  letter-spacing: 0.06em; text-transform: uppercase; color: var(--kleur-tekst-zacht);
+  margin: var(--ruimte-3) 0 0.25rem 0.75rem;
+}
+.lade ul { list-style: none; margin: 0; padding: 0; max-width: none; }
+.lade a {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+  min-height: 44px; padding: 0.35rem 0.75rem; border-radius: var(--radius);
+  border-left: 3px solid transparent; color: var(--kleur-tekst); text-decoration: none;
+  line-height: 1.3;
+}
+.lade a:hover { background: var(--kleur-vlak); }
+.lade a:focus-visible { outline: 3px solid var(--kleur-focus); outline-offset: -3px; }
+/* The section in view: the same bordeaux line as the active tab, turned on its side. */
+.lade a[aria-current="location"] {
+  border-left-color: var(--kleur-accent-2); background: var(--kleur-wit); font-weight: 650;
+}
+@media (min-width: 64em) {
+  .lade-pagina { grid-template-columns: var(--lade-breedte) minmax(0, 1fr); }
+  .lade {
+    position: sticky; top: 0; align-self: start; max-height: 100vh; max-height: 100dvh;
+    overflow-y: auto; overscroll-behavior: contain; padding-right: 0.25rem;
+  }
+}
+@media (max-width: 63.99em) {
+  .lade { border-bottom: var(--kaart-rand); }
+  .lade ul { columns: 2 14rem; column-gap: 1rem; }
+  .lade li { break-inside: avoid; }
+}
+/* The "Inhoud" button: sticky at the top of the content, so it is always at hand. */
+.lade-balk {
+  position: sticky; top: 0; z-index: 15; padding-block: 0.5rem;
+  background: var(--kleur-achtergrond); display: none;
+}
+.js .lade-balk { display: block; }
+.lade-knop, .lade-sluit {
+  align-items: center; gap: 0.5rem; min-height: 44px; padding: 0 0.9rem;
+  border: 1px solid var(--kleur-lijn-sterk); border-radius: var(--radius);
+  background: var(--kleur-wit); color: var(--kleur-tekst); font: inherit; font-weight: 600;
+  cursor: pointer;
+}
+.lade-knop { display: inline-flex; }
+.lade-knop:hover, .lade-sluit:hover { background: var(--kleur-vlak); }
+.lade-knop:focus-visible, .lade-sluit:focus-visible {
+  outline: 3px solid var(--kleur-focus); outline-offset: 2px;
+}
+.lade-icoon { width: 1.25rem; height: 1.25rem; }
+.lade-achtergrond[hidden] { display: none; }
+/* Headings land below the sticky button bar. */
+.lade-inhoud :is(section[id], [id^="def-"]) { scroll-margin-top: 4.5rem; }
+/* Wide, with JS: collapsed means gone, the content takes the full width. */
+@media (min-width: 64em) {
+  html.js[data-lade-dicht] .lade-pagina { grid-template-columns: minmax(0, 1fr); }
+  html.js[data-lade-dicht] .lade { display: none; }
+}
+/* Narrow, with JS: an overlay that slides in from the left. */
+@media (max-width: 63.99em) {
+  .js .lade {
+    position: fixed; inset: 0 auto 0 0; z-index: 40; width: min(20rem, 85vw);
+    overflow-y: auto; overscroll-behavior: contain; padding: var(--ruimte-2);
+    background: var(--kleur-achtergrond); border-bottom: 0; box-shadow: var(--schaduw-lade);
+    transform: translateX(-105%); visibility: hidden;
+    transition: transform 0.2s ease, visibility 0s linear 0.2s;
+  }
+  .js .lade ul { columns: auto; }
+  .js .lade-pagina[data-open] .lade {
+    transform: none; visibility: visible; transition: transform 0.2s ease;
+  }
+  .js .lade-sluit { display: inline-flex; }
+  .js .lade-achtergrond { position: fixed; inset: 0; z-index: 35; background: var(--kleur-dim); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .js .lade, .js .lade-pagina[data-open] .lade { transition: none; }
+}
+
+/* ── System page sections: one card each, a steady rhythm ── */
+.lade-paginakop { padding-block: var(--ruimte-3) var(--ruimte-2); }
+.lade-paginakop h1 { font-size: clamp(2rem, 4.5vw, 3rem); margin-bottom: 0.4rem; }
+.lade-sectie { margin-bottom: var(--ruimte-3); padding: clamp(1.25rem, 3vw, 2rem); }
+.lade-sectie > h2 { font-size: clamp(1.5rem, 2.6vw, 2rem); margin: 0 0 0.25rem; }
+.lade-sectie p, .lade-sectie dd { max-width: 70ch; }
+/* The first line under the heading is its description. */
+.lade-sectie > h2 + p { color: var(--kleur-tekst-zacht); margin-bottom: var(--ruimte-3); }
+/* Cards inside a section card: on the page colour, so they do not stack white on white. */
+.lade-sectie .kaart { background: var(--kleur-achtergrond); box-shadow: none; }
+/* Tables: a header row that stays in view inside a long table, quiet row lines. */
+.lade-sectie .tabel-wrap { max-height: min(75vh, 42rem); overflow: auto; }
+.lade-sectie .tabel thead th {
+  position: sticky; top: 0; z-index: 1; background: var(--kleur-wit);
+  box-shadow: inset 0 -1px 0 var(--kleur-lijn);
+}
+.lade-sectie .tabel td, .lade-sectie .tabel th { font-variant-numeric: tabular-nums; }
+.lade-sectie .tabel .bedrag { text-align: right; }
+/* Summary tiles: 1, 2 or 3 columns by the width of the content, not the window. */
+.tegels.tegels--samenvatting { grid-template-columns: minmax(0, 1fr); }
+@container (min-width: 34rem) {
+  .tegels.tegels--samenvatting { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (min-width: 52rem) {
+  .tegels.tegels--samenvatting { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+/* <details> with a name and a count. */
+.uitklap--lijn { border-top: var(--kaart-rand); padding-top: 0.25rem; }
+.uitklap-teller {
+  font-weight: 400; color: var(--kleur-tekst-zacht); font-variant-numeric: tabular-nums;
+}
+.alles-knoppen { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; margin: 0 0 var(--ruimte-2); }
+.alles-knoppen[hidden] { display: none; }
+.alles-knoppen .tekstknop { min-height: 44px; }

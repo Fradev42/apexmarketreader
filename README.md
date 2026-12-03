@@ -128,7 +128,10 @@ dates come from one query (`system_report.data_date`); no other page shows an "u
 components in `layout.py`: `tooltip()` (hover and keyboard focus, Escape closes it),
 `pill()` (a quiet neutral marker) and `badge(text, tone)` (status, tones success / warning /
 error / neutral); none of them has a border or looks clickable. The active tab is a
-bordeaux underline.
+bordeaux underline. `drawer_page()` (*page with section drawer*, used by `/systeem/`) puts
+a long page's sections in a left menu: a sticky, collapsible column from 1024 px (the
+choice is remembered), an overlay below that (Esc, backdrop or a link closes it; focus
+stays inside), a plain list without JS. Script `static/lade.js`, styles `.lade-*`.
 
 **Formatting.** Every number, percentage, date, amount and exchange rate a reader sees comes
 from `formatting.py` (and its JavaScript twin `static/opmaak.js`, checked against the same
@@ -150,7 +153,7 @@ sorting and filters, the cards/table toggle) only adds to it. All pages carry
 | `/klanten/<client>/<car>/` | One car: photos, key facts, value history, comparable market sales (source and date), advice history |
 | `/markt/` | Market results: key figures, sale price vs estimate, all lots with thumbnail, search and filters |
 | `/lots/<slug>/` | One market lot: price vs estimate, completeness, timeline, comparable lots, raw source row |
-| `/systeem/` | Internal reference, 13 sections with a table of contents: summary, settings, build, sources, pipeline, data quality, validation errors, taxonomy, client data health (no values), exchange rates and CPI, definitions, `apex-mr` commands, schema |
+| `/systeem/` | Internal reference, 13 sections with a section drawer: summary, settings, build, sources, pipeline, data quality, validation errors, taxonomy, client data health (no values), exchange rates and CPI, definitions, `apex-mr` commands, schema |
 
 Charts are inline SVG rendered on the server, with a title, a description and the
 underlying figures in a collapsed table. Amounts are shown as `€ 1.234.567` and dates as
@@ -330,7 +333,7 @@ src/apex_market_reader/
   system_report.py   build_system_report(): every figure on /systeem/, from the DB at build time
   system_page.py     renders /systeem/ from that report
   definitions.py     the metric definitions, shared by footnotes and the Systeem glossary
-  static/            apex-thema.css (theme), app.css, markt.css, logo SVGs, status.js
+  static/            apex-thema.css (theme), app.css, markt.css, logo SVGs, status.js, lade.js
 media/holdings/      photos per client and car (none in the repository)
 migrations/          Alembic
 tests/               pytest (unit + Postgres integration), fixtures/

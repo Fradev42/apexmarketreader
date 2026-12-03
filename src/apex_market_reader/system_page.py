@@ -20,7 +20,17 @@ from apex_market_reader.formatting import (
     format_number,
     format_pct,
 )
-from apex_market_reader.layout import STATUS_LOOK, Chrome, badge, missing, page
+from apex_market_reader.layout import (
+    DRAWER_SCRIPT,
+    STATUS_LOOK,
+    Chrome,
+    DrawerLink,
+    badge,
+    drawer_page,
+    missing,
+    page,
+    problem_badge,
+)
 from apex_market_reader.money import current_rates, selector
 from apex_market_reader.system_report import (
     OTHER_DOMAIN,
@@ -58,6 +68,25 @@ SECTIONS: tuple[tuple[str, str], ...] = (
     ("opdrachten", "Opdrachten"),
     ("schema", "Schema"),
 )
+# The section drawer: every section once, in page order, under a group title.
+GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Overzicht", ("samenvatting", "instellingen", "build")),
+    ("Data", ("bronnen", "datastroom", "kwaliteit", "fouten", "taxonomie")),
+    ("Klanten", ("klantdata",)),
+    ("Referentie", ("koersen", "methode", "opdrachten", "schema")),
+)
+# Shorter names in the drawer, where the heading is long.
+DRAWER_LABELS = {"klantdata": "Klantcollecties"}
+# A one-line description under the heading, for the sections whose content does not start
+# with one already.
+LEADS = {
+    "samenvatting": "Zijn de gegevens in orde, en hoe recent zijn ze?",
+    "instellingen": "Hoe bedragen op deze site getoond worden.",
+    "build": "Welke versie van de site dit is, en of tests en lint slaagden.",
+    "kwaliteit": "Hoe volledig de gegevens zijn, en wat nog niet gekoppeld is.",
+}
+# Validation errors: this many rows show, the rest fold under one <details>.
+FAILED_ROWS_SHOWN = 6
 
 SOURCE_TYPES = {
     "auction_house": "veilinghuis",
@@ -121,15 +150,33 @@ def _table(label: str, head: Sequence[tuple[str, bool]], rows: Sequence[str], cl
     )
 
 
-def _section(anchor: str, body: str, *, flat: bool) -> str:
+def _section(anchor: str, body: str) -> str:
+    """One section: a card with its heading, a one-line description and the content."""
     title = dict(SECTIONS)[anchor]
-    kind = "sectie sectie--compact" + (" sectie--vlak" if flat else "")
+    lead = f'<p class="sectie-uitleg">{escape(LEADS[anchor])}</p>' if anchor in LEADS else ""
     return (
-        f'<section id="{anchor}" class="{kind}" aria-labelledby="{anchor}-titel">'
-        f'<div class="wrap"><h2 id="{anchor}-titel">{escape(title)}</h2>{body}'
-        f'<p class="naar-boven"><a href="#inhoudstafel">Naar de inhoudstafel</a></p>'
-        "</div></section>"
+        f'<section id="{anchor}" class="kaart lade-sectie" aria-labelledby="{anchor}-titel">'
+        f'<h2 id="{anchor}-titel">{escape(title)}</h2>{lead}{body}</section>'
     )
+
+
+def _drawer_groups(r: SystemReport) -> list[tuple[str, list[DrawerLink]]]:
+    """The drawer, from SECTIONS and GROUPS. Problems carry the header's badge: unreadable
+    rows on Validatiefouten, failing tests and lint on Build en status, so the badges add
+    up to the count on the Systeem link."""
+    st = r.status
+    badges = {
+        "fouten": problem_badge(st.failed_rows, "aandacht"),
+        "build": problem_badge(int(st.tests_failed) + int(st.lint_failed), "fout"),
+    }
+    titles = dict(SECTIONS)
+    return [
+        (
+            group,
+            [DrawerLink(a, DRAWER_LABELS.get(a, titles[a]), badges.get(a, "")) for a in anchors],
+        )
+        for group, anchors in GROUPS
+    ]
 
 
 def _lot_link(lot: LotRef) -> str:
@@ -472,11 +519,18 @@ def _failures(r: SystemReport) -> str:
             )
             + "</article>"
         )
+    shown, rest = cards[:FAILED_ROWS_SHOWN], cards[FAILED_ROWS_SHOWN:]
+    more = (
+        f'<details class="uitklap"><summary>Nog {_n(len(rest))} '
+        f"{'rij' if len(rest) == 1 else 'rijen'}</summary>{''.join(rest)}</details>"
+        if rest
+        else ""
+    )
     return (
         f"<p><strong>{n} {noun} niet gelezen worden.</strong> Ze blijven ongewijzigd bewaard in "
         "<code>raw_documents</code> en worden opnieuw gelezen door "
         "<code>apex-mr renormalise</code>, bijvoorbeeld zodra de parser beter wordt. "
-        "Rijnummers zijn regelnummers in het bronbestand.</p>" + "".join(cards)
+        "Rijnummers zijn regelnummers in het bronbestand.</p>" + "".join(shown) + more
     )
 
 
@@ -518,11 +572,14 @@ def _taxonomy(r: SystemReport) -> str:
         for u in r.unmapped
     ]
     unmapped = (
-        _table(
+        '<details class="uitklap uitklap--lijn"><summary>Niet ingedeelde namen '
+        f'<span class="uitklap-teller">{_n(len(r.unmapped))}</span></summary>'
+        + _table(
             "Niet ingedeelde namen",
             [("Merk", False), ("Model", False), ("Variant", False), ("Lots", True)],
             rows,
         )
+        + "</details>"
         if rows
         else "<p>Elke waarneming is ingedeeld.</p>"
     )
@@ -726,17 +783,30 @@ def _schema(r: SystemReport) -> str:
     return (
         f"<p>Alle {_n(len(r.tables))} tabellen in de databank, per domein, met het aantal rijen "
         "bij deze build. Gelezen uit de databank zelf, dus een nieuwe tabel verschijnt hier "
-        "vanzelf.</p>" + "".join(parts)
+        "vanzelf.</p>"
+        '<p class="alles-knoppen" data-alles="#schema details.schema" hidden>'
+        '<button type="button" class="tekstknop" data-alles-open>Alles openen</button>'
+        '<button type="button" class="tekstknop" data-alles-dicht>Alles sluiten</button></p>'
+        + "".join(parts)
     )
 
 
 # --------------------------------------------------------------------------- the page
 
+# "Alles openen / Alles sluiten" above a set of <details> (data-alles = their selector).
+OPEN_ALL_SCRIPT = (
+    "(function(){document.querySelectorAll('[data-alles]').forEach(function(p){"
+    "var all=function(){return document.querySelectorAll(p.getAttribute('data-alles'))};"
+    "p.hidden=false;"
+    "p.querySelector('[data-alles-open]').onclick=function(){all().forEach(function(d){d.open=true})};"
+    "p.querySelector('[data-alles-dicht]').onclick=function(){all().forEach(function(d){d.open=false})}"
+    "})})();"
+)
+
 
 def render_system_page(
     report: SystemReport, info: "BuildInfo", chrome: Chrome, *, sample_note: str, basis: str
 ) -> str:
-    toc = "".join(f'<li><a href="#{a}">{escape(t)}</a></li>' for a, t in SECTIONS)
     bodies = {
         "samenvatting": _summary(report, basis),
         "instellingen": f'<div class="kaart instellingen">{selector()}</div>',
@@ -752,19 +822,15 @@ def render_system_page(
         "opdrachten": _commands(report),
         "schema": _schema(report),
     }
-    sections = "".join(
-        _section(anchor, bodies[anchor], flat=i % 2 == 0) for i, (anchor, _) in enumerate(SECTIONS)
-    )
-    body = f"""
-<section class="paginakop"><div class="wrap">
+    sections = "".join(_section(anchor, bodies[anchor]) for anchor, _ in SECTIONS)
+    content = f"""<header class="lade-paginakop">
 <h1>Systeem</h1>
 <p class="intro">Hoe APEX Market Reader werkt: bronnen, datastroom, kwaliteit, taxonomie,
 klantgegevens, methode, opdrachten en het databankschema. Elk getal komt uit de databank of
 de build van {escape(format_datetime_utc(report.built_at))}.</p>
-<nav id="inhoudstafel" class="inhoudstafel" aria-label="Op deze pagina">
-<h2 class="visueel-verborgen">Op deze pagina</h2><ol>{toc}</ol></nav>
-</div></section>
+</header>
 {sections}"""
+    body = drawer_page(_drawer_groups(report), content)
     return page(
         "Systeem",
         body,
@@ -772,4 +838,5 @@ de build van {escape(format_datetime_utc(report.built_at))}.</p>
         active="systeem",
         chrome=chrome,
         description="Interne naslag: bronnen, datastroom, datakwaliteit en schema.",
+        script=DRAWER_SCRIPT + OPEN_ALL_SCRIPT,
     )

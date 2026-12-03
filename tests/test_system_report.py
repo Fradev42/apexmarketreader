@@ -14,7 +14,7 @@ from apex_market_reader.fx import load_rates
 from apex_market_reader.importer import import_csv
 from apex_market_reader.seed import seed
 from apex_market_reader.site import BuildInfo, build_site
-from apex_market_reader.system_page import SECTIONS
+from apex_market_reader.system_page import GROUPS, SECTIONS
 from apex_market_reader.system_report import (
     REASON_FALLBACK,
     BuildStatus,
@@ -165,11 +165,36 @@ def _site(session: Session, tmp_path: Path) -> Path:
     return tmp_path / "site"
 
 
-def test_system_page_sections_and_toc(full: Session, tmp_path: Path) -> None:
+def test_system_page_sections_and_drawer(full: Session, tmp_path: Path) -> None:
     html = (_site(full, tmp_path) / "systeem" / "index.html").read_text(encoding="utf-8")
     assert '<meta name="robots" content="noindex,nofollow">' in html
-    toc = html[html.index('id="inhoudstafel"') : html.index("</nav>", html.index("inhoudstafel"))]
-    assert re.findall(r'href="#([a-z]+)"', toc) == [a for a, _ in SECTIONS]
+    assert "inhoudstafel" not in html  # the old table of contents is gone
+    # The drawer: every section once, in page order, in the four groups.
+    drawer = html[html.index('<nav id="lade"') : html.index("</nav>", html.index('id="lade"'))]
+    assert re.findall(r'href="#([a-z]+)"', drawer) == [a for a, _ in SECTIONS]
+    assert re.findall(r'<h3 class="lade-groep"[^>]*>([^<]+)</h3>', drawer) == [
+        "Overzicht",
+        "Data",
+        "Klanten",
+        "Referentie",
+    ]
+    assert [a for _, anchors in GROUPS for a in anchors] == [a for a, _ in SECTIONS]
+    # Validatiefouten carries the header's badge (2 unreadable rows), Build none.
+    badge = (
+        '<span class="probleembadge" data-status="aandacht" aria-hidden="true">\u25cf2</span>'
+        '<span class="visueel-verborgen"> (2 problemen)</span>'
+    )
+    fouten = drawer[drawer.index('href="#fouten"') : drawer.index("</li>", drawer.index("#fouten"))]
+    assert badge in fouten and drawer.count("probleembadge") == 1
+    nav = html[html.index('<nav class="hoofdmenu"') : html.index("</nav>")]
+    assert badge in nav
+    # The toggle needs JS: hidden in the HTML, the script shows it.
+    assert 'class="lade-knop" aria-controls="lade"' in html
+    assert re.search(r'class="lade-knop"[^>]*\shidden>', html)
+    # Each section is a card with its heading and a one-line description.
+    assert '<section id="samenvatting" class="kaart lade-sectie"' in html
+    assert '<p class="sectie-uitleg">Zijn de gegevens in orde, en hoe recent zijn ze?</p>' in html
+    assert 'data-alles="#schema details.schema" hidden' in html
     positions = [html.index(f'<section id="{a}"') for a, _ in SECTIONS]
     assert positions == sorted(positions) and len(SECTIONS) == 13
     for anchor, title in SECTIONS:
@@ -253,3 +278,15 @@ def test_no_badge_and_ok_chip_without_problems(session: Session, tmp_path: Path)
     assert '<span class="statuschip-tekst">Data \u00b7 3 dec. 13:00</span>' in html
     assert 'data-built-at="2026-12-03T12:00:00Z"' in html
     assert 'data-warn-after-hours="48" data-error-after-hours="168"' in html
+
+
+def test_drawer_badges_add_up_to_the_header_count(full: Session, tmp_path: Path) -> None:
+    junit = tmp_path / "junit.xml"
+    junit.write_text('<testsuite tests="3" failures="1" errors="0" skipped="0"/>')
+    info = BuildInfo.from_env(lint="failure", junit=junit)
+    build_site(full, tmp_path / "site", info, tmp_path / "none", now=NOW)
+    html = (tmp_path / "site" / "systeem" / "index.html").read_text(encoding="utf-8")
+    drawer = html[html.index('<nav id="lade"') : html.index("</nav>", html.index('id="lade"'))]
+    counts = [int(n) for n in re.findall(r"\u25cf(\d+)</span>", drawer)]
+    assert sorted(counts) == [2, 2] and sum(counts) == 4  # rows on Fouten, tests+lint on Build
+    assert 'data-status="fout" aria-hidden="true">\u25cf2' in drawer

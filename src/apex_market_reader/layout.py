@@ -54,7 +54,10 @@ HEAD_SCRIPT = (
     "(function(){var d=document.documentElement;d.classList.add('js');"
     "try{var v=localStorage.getItem('apex-valuta');if(v&&v!=='EUR'){"
     "d.setAttribute('data-valuta-wacht','');"
-    "setTimeout(function(){d.removeAttribute('data-valuta-wacht')},2000)}}catch(e){}})();"
+    "setTimeout(function(){d.removeAttribute('data-valuta-wacht')},2000)}}catch(e){}"
+    # A section drawer the reader closed stays closed (static/lade.js), without a flash.
+    "try{if(localStorage.getItem('apex-lade')==='dicht')d.setAttribute('data-lade-dicht','')}"
+    "catch(e){}})();"
 )
 # The logo's viewBox is 506.51 x 40.36.
 LOGO_WIDTH, LOGO_HEIGHT = 507, 40
@@ -83,6 +86,8 @@ MENU_SCRIPT = (
 )
 # The age check of the status chip (static/status.js), inlined in every page.
 STATUS_SCRIPT = (Path(__file__).parent / "static" / "status.js").read_text(encoding="utf-8")
+# The section drawer (drawer_page), inlined on the pages that use it.
+DRAWER_SCRIPT = (Path(__file__).parent / "static" / "lade.js").read_text(encoding="utf-8")
 
 
 INFO_ICON = (
@@ -191,15 +196,16 @@ def badge(text: str, tone: str, title: str = "") -> str:
     return f'<span class="badge badge--status badge--{tone}"{t}>{escape(text)}</span>'
 
 
-def _problem_badge(status: BuildStatus) -> str:
-    """``●2`` after the Systeem link while there are problems; nothing when there are none."""
-    n = status.issues
-    if not n:
+def problem_badge(count: int, state: str) -> str:
+    """``●2`` in the colour of ``state`` (aandacht / fout), with a visually hidden
+    "(2 problemen)"; nothing when ``count`` is 0. The header badge and the section drawer
+    use the same one."""
+    if not count:
         return ""
-    words = f"{n} {'probleem' if n == 1 else 'problemen'}"
+    words = f"{count} {'probleem' if count == 1 else 'problemen'}"
     return (
-        f'<span class="probleembadge" data-status="{status.state}" aria-hidden="true">'
-        f'\u25cf{n}</span><span class="visueel-verborgen"> ({words})</span>'
+        f'<span class="probleembadge" data-status="{state}" aria-hidden="true">'
+        f'\u25cf{count}</span><span class="visueel-verborgen"> ({words})</span>'
     )
 
 
@@ -227,7 +233,7 @@ def _topbar(root: str, active: str, chrome: Chrome) -> str:
     items = []
     for key, label, href in NAV:
         current = ' aria-current="page"' if key == active else ""
-        extra = _problem_badge(chrome.status) if key == SYSTEM[0] else ""
+        extra = problem_badge(chrome.status.issues, chrome.status.state) if key == SYSTEM[0] else ""
         items.append(f'<li><a href="{f"{root}{href}" or "./"}"{current}>{label}{extra}</a></li>')
     # The right-hand group: the chip now; room for a search control later.
     return f"""<header class="topbalk">
@@ -268,6 +274,61 @@ def _footer(root: str, chrome: Chrome) -> str:
 <a href="{root}{SYSTEM[2]}">Systeem</a></p>
 </div>
 </footer>"""
+
+
+@dataclass(frozen=True)
+class DrawerLink:
+    """One entry in a section drawer: the section's anchor, its name, an optional badge."""
+
+    anchor: str
+    label: str
+    badge: str = ""  # HTML, e.g. problem_badge(...)
+
+
+MENU_ICON = (
+    '<svg class="lade-icoon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" '
+    'focusable="false" fill="none" stroke="currentColor" stroke-width="2" '
+    'stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>'
+)
+
+
+def drawer_page(
+    groups: Sequence[tuple[str, Sequence[DrawerLink]]],
+    content: str,
+    *,
+    label: str = "Op deze pagina",
+) -> str:
+    """A long page with a section drawer: a left menu of its sections in titled groups,
+    next to ``content`` (the page's sections, each with ``id`` = its anchor).
+
+    Wide screens: a sticky left column, open by default, collapsible with the "Inhoud"
+    button (remembered). Narrow screens: closed, opens over the page. Without JS: a plain
+    list of links (top on narrow, left column on wide). Pass :data:`DRAWER_SCRIPT` as the
+    page's ``script``. Styles: ``.lade-*`` in app.css."""
+    parts = []
+    for i, (title, links) in enumerate(groups):
+        items = "".join(
+            f'<li><a href="#{escape(link.anchor)}"><span class="lade-label">{escape(link.label)}'
+            f"</span>{link.badge}</a></li>"
+            for link in links
+        )
+        parts.append(
+            f'<h3 class="lade-groep" id="lade-groep-{i}">{escape(title)}</h3>'
+            f'<ul aria-labelledby="lade-groep-{i}">{items}</ul>'
+        )
+    return f"""<div class="lade-pagina" data-lade>
+<div class="lade-achtergrond" hidden></div>
+<nav id="lade" class="lade" aria-label="{escape(label)}">
+<div class="lade-kop"><h2 class="lade-titel">{escape(label)}</h2>
+<button type="button" class="lade-sluit">Sluiten</button></div>
+{"".join(parts)}
+</nav>
+<div class="lade-inhoud">
+<div class="lade-balk"><button type="button" class="lade-knop" aria-controls="lade"
+  aria-expanded="true" hidden>{MENU_ICON}<span>Inhoud</span></button></div>
+{content}
+</div>
+</div>"""
 
 
 def page(
