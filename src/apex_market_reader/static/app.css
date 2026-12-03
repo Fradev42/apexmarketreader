@@ -137,7 +137,9 @@ main:has(> .sectie--vlak:last-child) { background: var(--kleur-vlak); }  /* no t
   display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1.5rem; margin: 0;
   max-width: none; color: var(--kleur-tekst-zacht); font-size: var(--klein);
 }
-.voet-meta a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--kleur-tekst); }
+.voet-datum { display: inline-flex; align-items: center; gap: 0.1rem; }
+.voet-meta .tip-knop { color: var(--kleur-tekst-zacht); }
+.voet-meta > a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--kleur-tekst); }
 
 /* ── Page heads and sections ────────────────────────────── */
 .held { background: var(--kleur-vlak); border-bottom: var(--kaart-rand); }
@@ -581,3 +583,100 @@ html[data-valuta-wacht] .money { visibility: hidden; }
 .autokaart--tekst .autokaart-tekst { padding-top: 1.25rem; }
 /* A real photo in a card: a lower 16:9 slot with a capped height (no name inside). */
 .autokaart > .foto:not(.foto--leeg) { aspect-ratio: 16 / 9; max-height: 13rem; }
+
+/* ── System page (system_page.py) ───────────────────────────
+   Calm reference layout: a table of contents, one section per subject, tables with
+   right-aligned tabular numbers, <details> for long lists. No JavaScript needed. */
+.inhoudstafel { margin-top: var(--ruimte-3); }
+.inhoudstafel ol {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: 0.1rem 1.5rem; margin: 0; padding-left: 1.4rem; max-width: none;
+}
+.inhoudstafel a { display: inline-flex; align-items: center; min-height: 2.5rem; }
+.naar-boven { margin: var(--ruimte-3) 0 0; font-size: var(--klein); }
+:where(#samenvatting, #instellingen, #build, #bronnen, #datastroom, #kwaliteit, #fouten,
+  #taxonomie, #klantdata, #koersen, #methode, #opdrachten, #schema) { scroll-margin-top: 1rem; }
+.status-regel { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem;
+  font-size: 1.1rem; margin: 0 0 var(--ruimte-3); max-width: var(--leesbreedte); }
+.tabel td.bedrag, .tabel th.bedrag { font-variant-numeric: tabular-nums; }
+.tabel--breed { min-width: 70rem; }
+.tussenkop-klein { font-family: var(--font-tekst); font-size: 1.05rem; font-weight: 650;
+  margin: var(--ruimte-3) 0 0.5rem; }
+.uitklap { margin: 0.75rem 0; }
+.uitklap > summary, .tax > summary {
+  cursor: pointer; min-height: 2.75rem; display: flex; align-items: center; gap: 0.5rem;
+  color: var(--kleur-accent); font-weight: 600;
+}
+.lijst { padding-left: 1.2rem; max-width: none; }
+.lijst li { margin-bottom: 0.3rem; }
+.lijst-kolommen { columns: 2 22rem; column-gap: 2rem; max-width: none; }
+.lijst-kolommen li { break-inside: avoid; }
+
+/* Pipeline: numbered steps, each a card with its count, command and latest moment. */
+.stroom { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.75rem; max-width: none; }
+.stroom-stap {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 18rem); gap: 0.5rem 1.25rem;
+  align-items: start; padding: 1rem 1.25rem;
+}
+.stroom--los .stroom-stap { grid-template-columns: minmax(0, 1fr) minmax(0, 18rem); }
+.stroom-nr {
+  display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem;
+  border-radius: 50%; background: var(--kleur-vlak); font-weight: 650; color: var(--kleur-accent);
+}
+.stroom-titel { font-family: var(--font-tekst); font-size: 1.05rem; font-weight: 650; margin: 0; }
+.stroom-getal { font-family: var(--font-titel); font-size: 1.6rem; color: var(--kleur-accent);
+  margin: 0.1rem 0; font-variant-numeric: tabular-nums; }
+.stroom-tekst .zacht { margin: 0; }
+.stroom-feiten { margin: 0; display: grid; gap: 0.35rem; }
+.stroom-feiten dt { font-size: var(--klein); color: var(--kleur-tekst-zacht); }
+.stroom-feiten dd { margin: 0; }
+@media (max-width: 40em) {
+  .stroom-stap, .stroom--los .stroom-stap { grid-template-columns: minmax(0, 1fr); }
+  .stroom-nr { display: none; }
+}
+
+/* Validation errors: one card per row, its errors in a small table. */
+.foutrij { padding: 1rem 1.25rem; margin-top: 1rem; }
+.foutrij-kop { font-family: var(--font-tekst); font-size: 1.05rem; font-weight: 650; margin: 0 0 0.5rem; }
+.foutrij-kop .zacht { font-weight: 400; }
+
+/* Taxonomy tree: nested <details>, one level per indent. */
+.tax-boom { list-style: none; padding-left: 0; margin: 0; max-width: none; }
+.tax-boom .tax-boom { padding-left: 1.5rem; border-left: 1px solid var(--kleur-lijn); margin-left: 0.4rem; }
+.tax-blad { min-height: 2.5rem; display: flex; flex-wrap: wrap; align-items: center;
+  column-gap: 0.5rem; padding-left: 1.4rem; }
+.tax-naam { color: var(--kleur-tekst); font-weight: 600; }
+.feiten--niveaus { grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); }
+
+/* Glossary */
+.begrippen { margin: 0; display: grid; gap: 1rem; max-width: var(--leesbreedte); }
+.begrippen dt { font-weight: 650; }
+.begrippen dd { margin: 0.15rem 0 0; }
+code.gebruik { white-space: normal; word-break: break-word; }
+
+/* Schema: one <details> per table, two columns on wide screens. Normal weight, a custom
+   chevron that turns on open, the column and row counts on the right. */
+.schema-raster { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 2rem; }
+@media (min-width: 64em) { .schema-raster { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
+.schema { border-top: 1px solid var(--kleur-lijn); }
+.schema > summary {
+  display: flex; align-items: center; gap: 0.75rem; min-height: 2.75rem; padding: 0.35rem 0;
+  cursor: pointer; list-style: none; font-weight: 400;
+}
+.schema > summary::-webkit-details-marker { display: none; }
+.schema > summary::before {
+  content: ""; flex: none; box-sizing: content-box; width: 0.45rem; height: 0.45rem;
+  margin: 0 0.3rem 0.15rem 0.2rem;
+  border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg); transition: transform 0.15s ease; color: var(--kleur-accent);
+}
+.schema[open] > summary::before { transform: rotate(45deg); }
+.schema > summary:focus-visible { outline: 3px solid var(--kleur-focus); outline-offset: 2px; }
+.schema-naam { flex: 1 1 auto; min-width: 0; }
+.schema-tellers { flex: none; color: var(--kleur-tekst-zacht); font-size: var(--klein);
+  font-variant-numeric: tabular-nums; }
+.tabel--schema code { overflow-wrap: normal; white-space: nowrap; }
+.schema-uitleg { margin: 0.25rem 0 0.5rem; }
+.schema .tabel-wrap { margin-bottom: 1rem; }
+@media (prefers-reduced-motion: reduce) { .schema > summary::before { transition: none; } }
+@media (min-width: 48em) { .tegels.tegels--samenvatting { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

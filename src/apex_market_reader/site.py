@@ -34,7 +34,7 @@ from pathlib import Path
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from apex_market_reader import __version__, nl
+from apex_market_reader import nl
 from apex_market_reader.client_pages import (
     Market,
     Media,
@@ -43,27 +43,24 @@ from apex_market_reader.client_pages import (
     render_home,
     render_portfolio,
 )
+from apex_market_reader.config import get_settings
 from apex_market_reader.dashboard import (
     ABOVE,
     BELOW,
     WITHIN,
-    Completeness,
     LotRow,
     VsEstimate,
-    completeness,
     lot_row,
     lot_vs_estimate,
     price_extremes,
     result_breakdown,
-    row_issues,
     sell_through,
     share_above_estimate,
 )
-from apex_market_reader.enums import NormalisationStatus, ResultStatus, Steering, Transmission
+from apex_market_reader.definitions import define
+from apex_market_reader.enums import ResultStatus, Steering, Transmission
 from apex_market_reader.formatting import (
     format_date,
-    format_datetime_utc,
-    format_fx_rate,
     format_number,
     format_pct,
     format_pct_change,
@@ -77,6 +74,7 @@ from apex_market_reader.layout import (
     STYLESHEET,
     Chrome,
     badge,
+    missing,
     page,
     photo,
     tooltip,
@@ -95,7 +93,6 @@ from apex_market_reader.lot_detail import (
     timeline_events,
 )
 from apex_market_reader.models import (
-    Base,
     Client,
     Holding,
     HoldingValuation,
@@ -107,12 +104,11 @@ from apex_market_reader.money import (
     ORIGINAL,
     IndicativeFx,
     aggregate,
+    currency_note,
     current_rates,
-    disclosure,
     load_display_rates,
     money,
     money_range,
-    selector,
     title_attr,
     titled,
     using_rates,
@@ -123,6 +119,8 @@ from apex_market_reader.portfolio import (
     check_publishable,
     portfolio,
 )
+from apex_market_reader.system_page import render_system_page
+from apex_market_reader.system_report import DataDate, build_system_report, data_date
 
 __all__ = ["PrivateClientDataError", "build_site"]
 
@@ -191,10 +189,7 @@ def read_junit(path: Path) -> TestResults:
 
 def _missing(why: str = NOT_STATED) -> str:
     """The one way to show a missing value: a muted dash that explains itself."""
-    return (
-        f'<span class="leeg" title="{escape(why)}"><span aria-hidden="true">—</span>'
-        f'<span class="visueel-verborgen">{escape(why)}</span></span>'
-    )
+    return missing(why)
 
 
 def _t(value: object, why: str = NOT_STATED) -> str:
@@ -254,10 +249,10 @@ def _house_name(name: str | None) -> str:
 # --------------------------------------------------------------------------- KPIs
 
 
-def coverage_line(rows: Sequence[LotRow], updated: dt.datetime | None) -> str:
-    """``5 veilingen · 31 lots · 25 jan. \u2013 4 okt. 2025 · gegevens bijgewerkt 3 december
-    2026`` (HTML-escaped). A veiling is one auction house on one sale date. Parts that
-    are unknown are left out."""
+def coverage_line(rows: Sequence[LotRow]) -> str:
+    """``5 veilingen · 31 lots · 25 jan. \u2013 4 okt. 2025`` (HTML-escaped). A veiling is one
+    auction house on one sale date. Parts that are unknown are left out. The data date and
+    the build time are in the footer of every page, nowhere else."""
     sales = {(r.auction_house, r.sale_date) for r in rows if r.auction_house and r.sale_date}
     dates = sorted(r.sale_date for r in rows if r.sale_date)
     parts = []
@@ -272,8 +267,6 @@ def coverage_line(rows: Sequence[LotRow], updated: dt.datetime | None) -> str:
             parts.append(f"{format_date(first).rsplit(' ', 1)[0]} \u2013 {format_date(last)}")
         else:
             parts.append(f"{format_date(first)} \u2013 {format_date(last)}")
-    if updated is not None:
-        parts.append(f"gegevens bijgewerkt {format_date(updated.date())}")
     return " · ".join(escape(p) for p in parts)
 
 
@@ -319,10 +312,7 @@ def _kpis(rows: Sequence[LotRow]) -> str:
     else:
         highest, highest_sub = _missing("Geen verkoop met een waarde in euro"), ""
 
-    fx_note = (
-        f"{escape(disclosure())} De koersen staan op de pagina "
-        '<a href="../systeem/#koersen">Systeem</a>; het oorspronkelijke bedrag staat eronder.'
-    )
+    fx_note = f"{currency_note('../')} Het oorspronkelijke bedrag staat eronder."
     if unconverted:
         fx_note += (
             f" {unconverted} {'verkoop heeft' if unconverted == 1 else 'verkopen hebben'} geen "
@@ -347,14 +337,10 @@ def _kpis(rows: Sequence[LotRow]) -> str:
     <p class="tegel-sub">{above.above} van {above.compared} verkochte lots</p></div>
 </div>
 <ol class="voetnoten">
-  <li id="vn-ratio">Verkoopratio = (verkocht + verkocht na de veiling) ÷ aangeboden
-  lots. Ingetrokken lots werden niet aangeboden en tellen niet mee; lots met een onbekend
-  resultaat tellen als aangeboden maar niet verkocht. {_back("vn-ratio")}</li>
+  <li id="vn-ratio">Verkoopratio: {escape(define("verkoopratio"))} {_back("vn-ratio")}</li>
   <li id="vn-prijs">{fx_note} Prijzen zoals elk veilinghuis ze meldt: sommige met opgeld,
   andere als hamerprijs. {_back("vn-prijs")}</li>
-  <li id="vn-boven">Boven = verkoopprijs boven de hoge schatting, in de munt van de
-  schatting. Geteld over verkochte lots waarvan de positie ten opzichte van de schatting
-  bekend is. {_back("vn-boven")}</li>
+  <li id="vn-boven">{escape(define("schatting"))} {_back("vn-boven")}</li>
 </ol>
 </div></section>"""
 
@@ -797,7 +783,7 @@ def _lots_section(rows: Sequence[LotRow], slugs: dict[int, str]) -> str:
     return f"""
 <p class="tabel-uitleg">Prijzen staan in de gekozen valuta; de veilingen rekenden in
 {currencies}, en dat oorspronkelijke bedrag staat tussen haakjes eronder.
-{escape(disclosure())} <em>t.o.v. sch.</em> is de verkoopprijs tegenover de lage schatting,
+{currency_note("../")} <em>t.o.v. sch.</em> is de verkoopprijs tegenover de lage schatting,
 in de munt van de veiling. Kies een rij om de pagina van dat lot te openen.{fiction_note}</p>
 <p class="voetnoot">Een liggend streepje (<span aria-hidden="true">—</span>) betekent dat
 de waarde niet beschikbaar is; wijs het aan om te zien waarom.</p>
@@ -824,205 +810,53 @@ sorteren; elk lot verwijst naar een eigen pagina.</caption>
 <p id="lot-leeg" hidden>Geen lots voor deze filters.</p>"""
 
 
-# --------------------------------------------------------------------------- data quality
-
-
-def _quality_section(session: Session, comp: Completeness) -> str:
-    failed = session.scalars(
-        select(RawDocument)
-        .where(RawDocument.normalisation_status == NormalisationStatus.FAILED)
-        .order_by(RawDocument.id)
-    ).all()
-    issue_rows = [
-        f"<tr><td>{_t(i.row, 'Rijnummer onbekend')}</td>"
-        f"<td>{_t(i.field, 'Veld kon niet bepaald worden')}</td>"
-        f"<td>{_t(i.raw_value, 'Leeg, of de hele rij is betrokken')}</td>"
-        f"<td>{escape(i.reason)}</td></tr>"
-        for raw in failed
-        for i in row_issues(raw)
-    ]
-    if issue_rows:
-        failed_html = f"""
-<div class="tabel-wrap" role="region" aria-label="Rijen die niet gelezen konden worden"
-  tabindex="0">
-<table class="tabel tabel--fouten"><caption class="visueel-verborgen">Rijen die niet gelezen
-konden worden</caption>
-<thead><tr><th scope="col">Rij</th><th scope="col">Veld</th><th scope="col">Ruwe waarde</th>
-<th scope="col">Reden</th></tr></thead><tbody>{"".join(issue_rows)}</tbody></table></div>"""
-    else:
-        failed_html = "<p>Elke rij kon gelezen worden.</p>"
-
-    def line(label: str, missing: int, of: int, note: str = "") -> str:
-        extra = f'<span class="zacht blok">{escape(note)}</span>' if note else ""
-        return (
-            f'<tr><th scope="row">{escape(label)}{extra}</th>'
-            f'<td class="bedrag">{missing}</td><td class="bedrag">{of}</td></tr>'
-        )
-
-    missing_rows = "".join(
-        [
-            line("Kilometerstand", comp.total - comp.mileage_known, comp.total),
-            line(
-                "Verkoopprijs",
-                comp.sold - comp.sold_with_price,
-                comp.sold,
-                "Geteld over verkochte lots; onverkochte en ingetrokken lots hebben geen prijs.",
-            ),
-            line(
-                "Hamerprijs of incl. opgeld",
-                comp.sold_with_price - comp.premium_basis_known,
-                comp.sold_with_price,
-                "Geteld over verkopen met een prijs.",
-            ),
-            line("Matching numbers", comp.total - comp.matching_known, comp.total),
-            line("Restauratiestatus", comp.total - comp.restoration_known, comp.total),
-            line("Chassisnummer", comp.total - comp.chassis_known, comp.total),
-        ]
-    )
-    noun = "rij" if len(failed) == 1 else "rijen"
-    matching = format_pct(comp.share(comp.matching_known, comp.total))
-    return f"""
-<div class="tegels tegels--kwaliteit">
-  <div class="kaart tegel"><h3>Lots ingeladen</h3><p class="getal">{comp.total}</p>
-    <p class="tegel-sub">uit het voorbeeldbestand</p></div>
-  <div class="kaart tegel"><h3>Matching numbers bekend</h3><p class="getal">{matching}</p>
-    <p class="tegel-sub">{comp.matching_known} van {comp.total} lots · restauratie bekend
-    voor {comp.restoration_known}</p></div>
-</div>
-<h3 class="tussenkop">Rijen die niet gelezen konden worden</h3>
-<p>{len(failed)} {noun} van het bestand konden niet gelezen worden. Ze blijven ongewijzigd
-bewaard in <code>raw_documents</code> en worden opnieuw gelezen door
-<code>apex-mr renormalise</code> zodra de parser beter wordt. Rijnummers zijn regelnummers in
-het CSV-bestand.</p>
-{failed_html}
-<h3 class="tussenkop">Ontbrekende waarden in de ingeladen lots</h3>
-<div class="tabel-wrap" role="region" aria-label="Ontbrekende waarden"
-  tabindex="0"><table class="tabel"><caption class="visueel-verborgen">Ontbrekende waarden per
-veld</caption><thead><tr><th scope="col">Veld</th><th scope="col" class="bedrag">Ontbreekt
-</th><th scope="col" class="bedrag">Van</th></tr></thead><tbody>{missing_rows}</tbody>
-</table></div>"""
-
-
 # --------------------------------------------------------------------------- system page
 
 
-def _build_line(info: BuildInfo, now: dt.datetime) -> str:
-    commit = info.commit[:7] if info.commit else None
-    commit_html = _t(commit, "Gebouwd buiten CI")
-    if info.commit and info.repository:
-        url = f"https://github.com/{info.repository}/commit/{info.commit}"
-        commit_html = f'<a href="{escape(url)}">{escape(commit or "")}</a>'
-    built = format_datetime_utc(now)
-    return (
-        f"branch {_t(info.branch, 'Gebouwd buiten CI')} · commit {commit_html} · "
-        f"v{escape(__version__)} · {escape(built)}"
-    )
-
-
-def _schema() -> str:
-    parts = []
-    for table in Base.metadata.sorted_tables:
-        cols = "".join(
-            f"<li><code>{escape(c.name)}</code> <span class='zacht'>"
-            f"{escape(str(c.type).lower())}{'' if c.nullable else ', verplicht'}</span></li>"
-            for c in table.columns
+def sample_note(session: Session) -> str:
+    """The data disclaimer of the system page, from the data itself: fictitious only when
+    every client is marked fictitious and every source's name says so."""
+    clients = session.scalars(select(Client.fictitious)).all()
+    names = session.scalars(
+        select(Source.name).join(RawDocument, RawDocument.source_id == Source.id).distinct()
+    ).all()
+    if names and all(FICTITIOUS.search(n) for n in names) and all(clients):
+        return (
+            "Alle gegevens op deze site zijn fictieve voorbeelddata uit "
+            "<code>tests/fixtures/</code>."
         )
-        parts.append(
-            f"<details class='schema'><summary><code>{escape(table.name)}</code>"
-            f"</summary><ul class='kolommen'>{cols}</ul></details>"
-        )
-    return "".join(parts)
-
-
-def _fx_used(rows: Sequence[LotRow]) -> str:
-    """The indicative rates every page converts with (one per currency)."""
-    rates = current_rates()
-    used = sorted(c for c in rates.eur if c != "EUR")
-    if not used:
-        return "<p>Er zijn geen wisselkoersen geladen: bedragen staan in hun eigen munt.</p>"
-    lines = "".join(
-        f"<tr><td>{escape(cur)}</td><td>{escape(format_date(rates.as_of))}</td>"
-        f'<td class="bedrag">1 {cur} = '
-        f"{escape(format_fx_rate(rates.eur[cur]))} EUR</td>"
-        f"<td>{escape(rates.source_label)}</td></tr>"
-        for cur in used
-    )
-    return f"""
-<p>Alle bedragen worden omgerekend aan \u00e9\u00e9n indicatieve koers per munt: de laatste
-opgeslagen ECB-referentiekoers, niet de koers op de verkoopdatum. Dezelfde koersen gebruikt
-de valutakeuze bovenaan elke pagina. Koersen worden geladen met <code>apex-mr load-fx</code>
-en bewaard in <code>fx_rates</code>.</p>
-<div class="tabel-wrap" role="region" aria-label="Gebruikte wisselkoersen" tabindex="0">
-<table class="tabel tabel--fx"><caption class="visueel-verborgen">Gebruikte wisselkoersen
-</caption><thead><tr><th scope="col">Munt</th><th scope="col">Koersdatum</th>
-<th scope="col" class="bedrag">Koers</th><th scope="col">Bron</th></tr></thead>
-<tbody>{lines}</tbody></table></div>"""
+    if not names and not clients:
+        return "Er zijn nog geen gegevens geladen."
+    return "De gegevens komen uit de bronnen hieronder; fictieve voorbeelden zijn gemarkeerd."
 
 
 def render_system(
     session: Session, info: BuildInfo, now: dt.datetime, data: "SiteData", chrome: Chrome
 ) -> str:
-    rows = data.rows
-    comp = completeness(rows, data.lots)
-    raw = session.scalar(select(func.count()).select_from(RawDocument)) or 0
-    failed = (
-        session.scalar(
-            select(func.count())
-            .select_from(RawDocument)
-            .where(RawDocument.normalisation_status == NormalisationStatus.FAILED)
-        )
-        or 0
+    report = build_system_report(
+        session,
+        now=now,
+        stale_months=get_settings().apex_valuation_stale_months,
+        slugs=data.slugs,
+        tests_failed=info.tests is not None and not info.tests.ok,
+        lint_failed=info.lint == "failure",
     )
-    if info.tests is None:
-        tests, detail = _label("niet uitgevoerd", "neutral"), ""
-    else:
-        t = info.tests
-        tests = _label("geslaagd" if t.ok else "mislukt", "success" if t.ok else "error")
-        detail = f"{t.passed} geslaagd · {t.failures + t.errors} mislukt · {t.skipped} overgeslagen"
-    lint = {
-        "success": _label("in orde", "success"),
-        "failure": _label("problemen gevonden", "error"),
-    }.get(info.lint or "", _label("niet uitgevoerd", "neutral"))
-    body = f"""
-<section class="paginakop"><div class="wrap">
-<h1>Systeem</h1>
-<p class="intro">Instellingen voor de weergave en technische informatie over deze build:
-status van tests en lint, de kwaliteit van de ingeladen gegevens, de gebruikte
-wisselkoersen en het databankschema.</p>
-<p class="kop-meta">{coverage_line(rows, data.updated_at)}</p>
-</div></section>
-<section id="instellingen" class="sectie sectie--vlak sectie--compact"
-  aria-labelledby="instellingen-titel"><div class="wrap">
-<h2 id="instellingen-titel">Instellingen</h2>
-<div class="kaart instellingen">{selector()}</div>
-</div></section>
-<section class="sectie sectie--compact" aria-labelledby="status-titel"><div class="wrap">
-<h2 id="status-titel">Build en status</h2>
-<div class="kaart"><dl class="feiten">
-  <div><dt>Build</dt><dd>{_build_line(info, now)}</dd></div>
-  <div><dt>Tests</dt><dd>{tests} <span class="zacht">{detail}</span></dd></div>
-  <div><dt>Lint en opmaak</dt><dd>{lint}</dd></div>
-  <div><dt>Ruwe rijen</dt><dd>{raw}</dd></div>
-  <div><dt>Genormaliseerde lots</dt><dd>{len(rows)}</dd></div>
-  <div><dt>Mislukte validatie</dt><dd>{failed}</dd></div>
-</dl>
-<p class="voetnoot">Alle gegevens op deze site zijn fictieve voorbeelddata uit
-<code>tests/fixtures/</code>.</p></div>
-</div></section>
-<section id="kwaliteit" class="sectie sectie--vlak sectie--compact"
-  aria-labelledby="kwaliteit-titel"><div class="wrap">
-<h2 id="kwaliteit-titel">Datakwaliteit</h2>
-{_quality_section(session, comp)}
-</div></section>
-<section id="koersen" class="sectie sectie--compact" aria-labelledby="koersen-titel">
-<div class="wrap"><h2 id="koersen-titel">Gebruikte wisselkoersen</h2>
-{_fx_used(rows)}
-</div></section>
-<section class="sectie sectie--vlak sectie--compact" aria-labelledby="schema-titel">
-<div class="wrap"><h2 id="schema-titel">Schema</h2>
-<div class="kaart">{_schema()}</div>
-</div></section>"""
-    return page("Systeem", body, root="../", active="systeem", chrome=chrome)
+    return render_system_page(
+        report,
+        info,
+        chrome,
+        sample_note=sample_note(session),
+        basis=data_basis_text(report.data_date),
+    )
+
+
+def data_basis_text(d: DataDate) -> str:
+    """Which date "Gegevens tot" is, in a few words."""
+    if d.basis == "waardering":
+        return "laatste waardering van een wagen in een collectie"
+    if d.basis == "verkoop":
+        return "laatste verkoopdatum van een lot"
+    return "nog geen verkopen of waarderingen"
 
 
 # --------------------------------------------------------------------------- market page
@@ -1075,7 +909,7 @@ def render_market(data: SiteData, chrome: Chrome) -> str:
 <h1>Markt</h1>
 <p class="intro">Veilingresultaten van klassieke, youngtimer- en recente exclusieve wagens:
 verkocht, niet verkocht of ingetrokken. Alles wordt bewaard, ook wat niet verkocht werd.</p>
-<p class="kop-meta">{coverage_line(rows, data.updated_at)}</p>
+<p class="kop-meta">{coverage_line(rows)}</p>
 </div></section>
 {_kpis(rows)}
 <section id="prijzen" class="sectie sectie--vlak sectie--compact"
@@ -1669,17 +1503,6 @@ def _data_currencies(session: Session) -> set[str]:
     return found
 
 
-def latest_data_date(session: Session) -> dt.date | None:
-    """The newest date in the data: the latest auction sale or collection valuation (the
-    footer's "Gegevens tot")."""
-    dates = [
-        session.scalar(select(func.max(Observation.event_date))),
-        session.scalar(select(func.max(HoldingValuation.valuation_date))),
-    ]
-    known = [d for d in dates if d is not None]
-    return max(known) if known else None
-
-
 def _write_pages(
     session: Session,
     out_dir: Path,
@@ -1693,10 +1516,12 @@ def _write_pages(
     currency), both here and in the browser."""
     fx = IndicativeFx(current_rates())
     data = load_site_data(session, fx)
+    dates = data_date(session)  # the footer and the system page read the same dates
     chrome = Chrome(
         built_at=now,
         fonts=tuple(fonts),
-        data_until=latest_data_date(session),
+        data_until=dates.date,
+        data_basis=data_basis_text(dates),
     )
     market = Market(data.rows, data.slugs, data.updated_at)
     portfolios = [portfolio(c, fx) for c in clients]

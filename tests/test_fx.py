@@ -173,6 +173,6 @@ def test_share_above_and_coverage(converted) -> None:
     share = share_above_estimate(converted)
     assert (share.above, share.compared) == (5, 24)
     assert round(share.share * 100) == 21
-    line = coverage_line(converted, dt.datetime(2026, 12, 3, tzinfo=dt.UTC))
-    assert line.startswith("5 veilingen \u00b7 31 lots \u00b7 25 jan. \u2013 4 okt. 2025")
-    assert line.endswith("gegevens bijgewerkt 3 dec. 2026")
+    line = coverage_line(converted)
+    assert line == "5 veilingen \u00b7 31 lots \u00b7 25 jan. \u2013 4 okt. 2025"
+    assert "bijgewerkt" not in line

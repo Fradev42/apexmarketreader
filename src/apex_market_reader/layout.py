@@ -21,7 +21,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from html import escape
 
-from apex_market_reader.formatting import format_date, format_pct, format_pct_change, whole
+from apex_market_reader.formatting import (
+    format_date,
+    format_datetime_utc,
+    format_pct,
+    format_pct_change,
+    whole,
+)
 from apex_market_reader.money import (
     AGGREGATE,
     aggregate,
@@ -117,6 +123,7 @@ class Chrome:
     built_at: dt.datetime
     fonts: tuple[str, ...] = ()  # stylesheet hrefs of the self-hosted web fonts
     data_until: dt.date | None = None  # the latest sale or valuation date (footer)
+    data_basis: str = ""  # which of the two it is, in words (footer tooltip)
 
 
 def tooltip(
@@ -158,6 +165,15 @@ def monogram(make: str) -> str:
     compact lists while there is none (decorative; the row names the car)."""
     initial = escape((make.strip()[:1] or "?").upper())
     return f'<span class="monogram" aria-hidden="true">{initial}</span>'
+
+
+def missing(why: str) -> str:
+    """The one way to show a missing value: a muted dash that explains itself (hover, and
+    for screen readers)."""
+    return (
+        f'<span class="leeg" title="{escape(why)}"><span aria-hidden="true">—</span>'
+        f'<span class="visueel-verborgen">{escape(why)}</span></span>'
+    )
 
 
 def pill(text: str, title: str = "") -> str:
@@ -202,17 +218,29 @@ def _topbar(root: str, active: str, chrome: Chrome) -> str:
 
 
 def _footer(root: str, chrome: Chrome) -> str:
-    until = (
-        f'Gegevens tot <time datetime="{chrome.data_until.isoformat()}">'
-        f"{format_date(chrome.data_until)}</time>"
-        if chrome.data_until
-        else "Nog geen gegevens"
+    if chrome.data_until:
+        basis = tooltip(
+            f"De {chrome.data_basis}." if chrome.data_basis else "De jongste datum in de gegevens.",
+            tip_id="gegevens-tot",
+            label="Welke datum is dit?",
+            align="links",
+        )
+        until = (
+            f'Gegevens tot <time datetime="{chrome.data_until.isoformat()}">'
+            f"{format_date(chrome.data_until)}</time>{basis}"
+        )
+    else:
+        until = "Nog geen gegevens"
+    built = (
+        f'Opgebouwd op <time datetime="{chrome.built_at.isoformat(timespec="minutes")}">'
+        f"{format_datetime_utc(chrome.built_at)}</time>"
     )
     return f"""<footer class="voet">
 <div class="wrap voet-in">
 <a class="voet-merk" href="{root or "./"}"><img src="{root}{LOGO_FILE}"
   alt="APEX Collection Care" width="{LOGO_WIDTH}" height="{LOGO_HEIGHT}"></a>
-<p class="voet-meta"><span>{until}</span><a href="{root}{SYSTEM[2]}">Systeem</a></p>
+<p class="voet-meta"><span class="voet-datum">{until}</span><span>{built}</span>
+<a href="{root}{SYSTEM[2]}">Systeem</a></p>
 </div>
 </footer>"""
 

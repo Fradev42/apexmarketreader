@@ -21,6 +21,7 @@ from apex_market_reader.dashboard import (
     lot_vs_estimate,
     sell_through,
 )
+from apex_market_reader.definitions import define
 from apex_market_reader.enums import HoldingStatus, MileageUnit
 from apex_market_reader.formatting import (
     format_date,
@@ -45,7 +46,7 @@ from apex_market_reader.layout import (
     value_chart,
 )
 from apex_market_reader.models import HoldingAdvice
-from apex_market_reader.money import aggregate, disclosure, money
+from apex_market_reader.money import aggregate, currency_note, money
 from apex_market_reader.portfolio import (
     DEFAULT_PERIOD,
     PERIOD_3M,
@@ -410,9 +411,7 @@ def render_home(
 <section class="sectie sectie--compact" aria-labelledby="kern-titel"><div class="wrap">
 <h2 id="kern-titel" class="sectiekop">De markt in cijfers</h2>
 <div class="kpi-rij kpi-rij--4">{kpis}</div>
-<p class="voetnoot">Verkoopratio = verkochte lots (ook na de veiling) gedeeld door de
-aangeboden lots; ingetrokken lots tellen niet mee. Prijzen in een andere munt zijn omgerekend
-aan \u00e9\u00e9n indicatieve koers per munt (zie Systeem), niet de koers van de veilingdatum.</p>
+<p class="voetnoot">Verkoopratio: {escape(define("verkoopratio"))} {currency_note("")}</p>
 </div></section>
 <section class="sectie sectie--vlak" aria-labelledby="recent-titel"><div class="wrap">
 <div class="sectiekop-rij"><h2 id="recent-titel">Recente resultaten</h2>
@@ -462,6 +461,7 @@ collectie →</a></p>
 
 
 def render_clients(portfolios: Sequence[Portfolio], chrome: Chrome) -> str:
+    converted = f" {currency_note('../')}" if any(p.uses_conversion for p in portfolios) else ""
     if portfolios:
         cards = f'<ul class="klantraster">{"".join(_client_card(p) for p in portfolios)}</ul>'
     else:
@@ -473,11 +473,8 @@ def render_clients(portfolios: Sequence[Portfolio], chrome: Chrome) -> str:
 laatste waardering door de adviseur, geen gegarandeerde marktwaarde.</p>
 </div></section>
 <section class="sectie sectie--compact"><div class="wrap">{cards}
-<p class="voetnoot klanten-voetnoot">Sinds aankoop = laatste indicatieve waarde min
-aankoopprijs, voor de wagens die nog in de collectie zijn en waarvan beide bekend zijn.
-Waardeverloop = de totale indicatieve waarde van de wagens die nu in de collectie zijn,
-vanaf de datum waarop elk van die wagens gewaardeerd was; aankopen en verkopen tellen dus
-niet mee.</p>
+<p class="voetnoot klanten-voetnoot">Sinds aankoop: {escape(define("sinds_aankoop"))}
+Waardeverloop: {escape(define("waardeverloop"))}{converted}</p>
 </div></section>"""
     return page("Klanten", body, root="../", active="klanten", chrome=chrome)
 
@@ -572,7 +569,7 @@ def _summary_notes(pf: Portfolio) -> str:
         names = ", ".join(_year_title(v) for v in s.without_cost)
         notes.append(f"Aankoopprijs onbekend, dus niet in het resultaat: {escape(names)}.")
     if pf.uses_conversion:
-        notes.append(f"{escape(disclosure())} Het oorspronkelijke bedrag staat tussen haakjes.")
+        notes.append(f"{currency_note('../../')} Het oorspronkelijke bedrag staat tussen haakjes.")
     if pf.sold:
         notes.append(
             "Verkochte wagens tellen niet mee in de waarde en het niet-gerealiseerde resultaat."

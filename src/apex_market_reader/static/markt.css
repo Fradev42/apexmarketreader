@@ -233,10 +233,6 @@ th[aria-sort="ascending"],th[aria-sort="descending"]{color:var(--kleur-accent)}
   margin:0 0 1.5rem;max-width:none}
 .feiten dt{font-size:max(.9rem,16px);color:var(--kleur-tekst-zacht)}
 .feiten dd{margin:0;font-weight:600}
-.schema{border-top:1px solid var(--kleur-lijn);padding:.6rem 0}
-.schema summary{cursor:pointer;font-weight:600}
-.kolommen{columns:2;margin:.75rem 0 0;max-width:none}
-@media (max-width:40em){.kolommen{columns:1}}
 code{font-size:.9em;overflow-wrap:anywhere}
 /* Lot detail pages */
 .kruimels ol{list-style:none;display:flex;flex-wrap:wrap;gap:.25rem .5rem;padding:0;

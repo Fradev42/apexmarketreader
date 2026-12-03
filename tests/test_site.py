@@ -44,22 +44,23 @@ def test_build_site(session: Session, tmp_path: Path) -> None:
     assert "Carrera RS 2.7 Touring" in market
     assert "\u20ac\u00a0621.000" in market
     # The currency setting: first section of /systeem/, before Build en status.
-    settings = system[system.index('id="instellingen"') : system.index('id="status-titel"')]
+    settings = system[system.index('id="instellingen"') : system.index('id="build"')]
     assert '<h2 id="instellingen-titel">Instellingen</h2>' in settings
     assert '<label for="valuta-keuze">Valuta</label>' in settings
     assert '<option value="EUR" selected>EUR €</option>' in settings
     assert "Prijzen worden in deze valuta getoond." in settings
     # The developer content moved to /systeem/.
     assert "cannot read an amount from" in system  # failed row is shown with reason
-    assert "<td>19</td><td>result_price</td><td>about thirty thousand</td>" in system
+    assert ">Rij 19 <" in system and ">Rij 20 <" in system
+    assert "<td>result_price</td><td><code>about thirty thousand</code></td>" in system
     assert "https://github.com/example/repo/commit/abcdef1234567" in system
     assert "<code>observations</code>" in system
     assert "feature/x" in system
     assert '<span class="badge badge--status badge--success">geslaagd</span>' in system
     assert '<span class="badge badge--status badge--success">in orde</span>' in system
     # Version, commit and build time lead the system page.
-    build = system[system.index('id="status-titel"') : system.index("<dt>Tests</dt>")]
-    assert ">abcdef1</a>" in build and f"v{__version__}" in build and "UTC" in build
+    build = system[system.index('id="build"') : system.index("<dt>Tests</dt>")]
+    assert "<code>abcdef1</code></a>" in build and f"v{__version__}" in build and "UTC" in build
     assert (site / "_headers").exists()
     assert "noindex" in (site / "_headers").read_text(encoding="utf-8")
     # One stylesheet and the logo linking home; no sample-data badge, no currency select.

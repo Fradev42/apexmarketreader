@@ -166,6 +166,18 @@ def disclosure(rates: DisplayRates | None = None) -> str:
     return f"Omgerekend aan indicatieve koers van {day}; niet de koers op de verkoopdatum."
 
 
+def currency_note(root: str) -> str:
+    """The one sentence every page uses to explain converted amounts, with a link to the
+    rates on the system page (HTML; ``root`` leads back to the site root)."""
+    rates = current_rates()
+    day = format_date_long(rates.as_of) if rates.as_of else "onbekende datum"
+    return (
+        "Bedragen in een andere munt zijn omgerekend aan \u00e9\u00e9n indicatieve koers per "
+        f"munt ({escape(day)}), niet aan de koers op de verkoopdatum; zie "
+        f'<a href="{root}systeem/#koersen">de gebruikte wisselkoersen</a>.'
+    )
+
+
 # --------------------------------------------------------------------------- HTML
 
 
