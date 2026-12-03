@@ -117,8 +117,8 @@ def test_every_page_builds_with_the_logo_link(session: Session, tmp_path: Path) 
         current = re.search(r'<a href="[^"]*" aria-current="page">([^<]+)</a>', nav)
         key = rel.split("/")[0]
         assert (current.group(1) if current else None) == active[key], rel
-        # The right side holds only the ⓘ tooltip and the gear (current on Systeem); the
-        # currency setting lives on the system page and there is no sample-data pill.
+        # The right side holds only the gear (current, and drawn bolder, on Systeem); no
+        # info icon, no currency setting, no sample-data pill.
         meta = html[html.index('<div class="topbalk-meta">') : html.index("</header>")]
         gear = re.search(r'<a class="systeemknop" href="([^"]+)" ([^>]*)>', meta)
         assert gear is not None and gear.group(1) == f"{'../' * depth}systeem/", rel
@@ -126,15 +126,8 @@ def test_every_page_builds_with_the_logo_link(session: Session, tmp_path: Path) 
         assert ('aria-current="page"' in gear.group(2)) == (key == "systeem"), rel
         assert 'id="valuta-keuze"' not in html or key == "systeem", rel
         assert "Voorbeelddata" not in html and "pill" not in meta, rel
-        assert re.findall(r'class="(tip-knop|systeemknop)', meta) == ["tip-knop", "systeemknop"]
-        # The disclosure lives in the \u24d8 tooltip, not under the nav.
-        assert "topbalk-koers" not in html, rel
-        tip = (
-            '<span class="tip-tekst" role="tooltip" id="valuta-uitleg">Omgerekend aan '
-            "indicatieve koers van 31 december 2025; niet de koers op de verkoopdatum.</span>"
-        )
-        assert tip in meta and meta.index(tip) < gear.start(), rel
-        assert 'aria-label="Over de wisselkoers" aria-describedby="valuta-uitleg"' in meta
+        assert re.findall(r'class="([a-z-]+)', meta) == ["topbalk-meta", "systeemknop", "tandwiel"]
+        assert "valuta-uitleg" not in html and "topbalk-koers" not in html, rel
 
 
 def test_portfolio_page(session: Session, tmp_path: Path) -> None:
@@ -145,7 +138,8 @@ def test_portfolio_page(session: Session, tmp_path: Path) -> None:
     html = (site / "klanten/klant-a-collectie-leie/index.html").read_text(encoding="utf-8")
     assert "Fictieve voorbeeldklant" in html
     assert "€\u00a0617.500" in html  # total indicative value
-    assert "indicatieve koers van 31 december 2025" in html  # the Jaguar was bought in GBP
+    # The Jaguar was bought in GBP: the page's currency note names the rate date.
+    assert "indicatieve koers per munt (31 december 2025)" in html
     assert '<svg class="lijngrafiek' in html and "<title" in html and "<desc" in html
     assert "<details" in html  # the chart's data table
     assert "Verdeling per merk" in html and "Verdeling per periode" in html

@@ -1,9 +1,9 @@
 """The shared page layout and the building blocks every page uses.
 
 One base layout (:func:`page`): the top bar with the APEX logo (top left, links home),
-the main navigation with the active page marked and, on the right, an ⓘ tooltip (the
-exchange-rate disclosure) and a gear button to the system page, where the currency is
-chosen; then the content; then a calm footer (brand, data date, Systeem).
+the main navigation with the active page marked and, on the right, a gear button to the
+system page, where the currency is chosen (drawn bolder while on that page); then the
+content; then a calm footer (brand, data date, Systeem).
 Shared components: the tooltip (:func:`tooltip`), two non-interactive labels
 (:func:`pill`, neutral; :func:`badge`, a status with a tone). Plus: KPI tiles, signed
 deltas (sign + arrow + colour, never colour alone), the photo slot with its branded
@@ -32,7 +32,6 @@ from apex_market_reader.money import (
     AGGREGATE,
     aggregate,
     axis_label,
-    disclosure,
     money,
     rates_script,
     titled,
@@ -200,7 +199,6 @@ def _topbar(root: str, active: str, chrome: Chrome) -> str:
     for key, label, href in NAV:
         current = ' aria-current="page"' if key == active else ""
         items.append(f'<li><a href="{f"{root}{href}" or "./"}"{current}>{label}</a></li>')
-    info = tooltip(disclosure(), tip_id="valuta-uitleg", label="Over de wisselkoers")
     key, label, href = SYSTEM
     current = ' aria-current="page"' if key == active else ""
     gear = (
@@ -212,7 +210,7 @@ def _topbar(root: str, active: str, chrome: Chrome) -> str:
 <a class="merk" href="{root or "./"}"><img src="{root}{LOGO_FILE}"
   alt="APEX Collection Care — naar het overzicht" width="{LOGO_WIDTH}" height="{LOGO_HEIGHT}"></a>
 <nav class="hoofdmenu" aria-label="Hoofdmenu"><ul>{"".join(items)}</ul></nav>
-<div class="topbalk-meta">{info}{gear}</div>
+<div class="topbalk-meta">{gear}</div>
 </div>
 </header>"""
 

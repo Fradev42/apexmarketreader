@@ -53,8 +53,8 @@
   border-bottom: 3px solid transparent;
 }
 .hoofdmenu a:hover { border-bottom-color: var(--kleur-lijn-sterk); }
-/* The active tab, the same for every tab and the gear: a bordeaux underline; the text
-   stays near-black (green is for positive values only). aria-current says it too. */
+/* The active tab: a bordeaux underline; the text stays near-black (green is for positive
+   values only). aria-current says it too. The gear has its own active state, below. */
 .hoofdmenu a[aria-current="page"] { color: var(--kleur-tekst); border-bottom: var(--tab-actief); }
 .topbalk-meta {
   grid-area: meta; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
@@ -62,16 +62,18 @@
   color: var(--kleur-tekst-zacht);
 }
 /* The system page: a gear at the right of the top bar, not a menu item. At least 44 px
-   square; active like every other tab (the bordeaux underline). */
+   square. No underline: on /systeem/ (aria-current="page") the gear is drawn bolder. */
 .systeemknop {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
   width: max(2.75rem, 44px); height: 3rem; color: var(--kleur-tekst);  /* as tall as a tab */
-  border-radius: var(--radius) var(--radius) 0 0; border-bottom: 3px solid transparent;
+  border-radius: var(--radius);
 }
 .systeemknop:hover { background: var(--kleur-vlak); color: var(--kleur-tekst); }
 .systeemknop:focus-visible { outline: 3px solid var(--kleur-focus); outline-offset: 2px; }
-.systeemknop[aria-current="page"] { border-bottom: var(--tab-actief); }
-.tandwiel { width: 1.5rem; height: 1.5rem; }
+.tandwiel { width: 1.5rem; height: 1.5rem; stroke-width: 1.8; }
+/* Only the stroke changes: same 24 x 24 box, so nothing moves. 2.75 still fits the grid
+   (outer radius 10 + half the stroke stays inside 12). */
+.systeemknop[aria-current="page"] .tandwiel { stroke-width: 2.75; }
 
 /* ── Tooltip (shared component, layout.tooltip) ─────────────
    Opens on hover and on keyboard focus (CSS only, so also without JS); a tap toggles it

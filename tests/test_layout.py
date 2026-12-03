@@ -1,8 +1,13 @@
 """Shared components of the base layout: the tooltip, the pill and the status badge."""
 
+import re
+from pathlib import Path
+
 import pytest
 
 from apex_market_reader.layout import badge, monogram, pill, tooltip, unbroken
+
+ROOT_STATIC = Path(__file__).resolve().parent.parent / "src" / "apex_market_reader" / "static"
 
 
 def test_tooltip_is_a_described_button() -> None:
@@ -32,3 +37,10 @@ def test_names_do_not_break_at_hyphens() -> None:
     assert unbroken("1965 Jaguar E-Type") == '1965 Jaguar <span class="nobr">E-Type</span>'
     assert unbroken("Rolls & Royce") == "Rolls &amp; Royce"
     assert monogram("lancia") == '<span class="monogram" aria-hidden="true">L</span>'
+
+
+def test_gear_is_bold_when_current_without_moving() -> None:
+    css = (ROOT_STATIC / "app.css").read_text(encoding="utf-8")
+    assert '.systeemknop[aria-current="page"] .tandwiel { stroke-width: 2.75; }' in css
+    rules = re.findall(r"\.systeemknop[^{]*\{[^}]*\}", css)
+    assert rules and not any("border-bottom" in r or "tab-actief" in r for r in rules)
