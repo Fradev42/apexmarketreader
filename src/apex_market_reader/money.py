@@ -314,9 +314,9 @@ def option_label(currency: str) -> str:
 
 
 def selector(rates: DisplayRates | None = None) -> str:
-    """The "Valuta" select in the top bar. Shown only when JavaScript runs (it does
-    nothing without), so a page without JS reads in EUR with no dead control. It is
-    described by the visible disclosure beneath it (``id="valuta-uitleg"``, layout.py)."""
+    """The "Valuta" setting on the system page (behind the gear in the top bar). Shown
+    only when JavaScript runs (it does nothing without); a short note says the prices are
+    in EUR instead. Described by its helper text, which includes the disclosure."""
     rates = rates or current_rates()
     options = "".join(
         f'<option value="{c}"{" selected" if c == "EUR" else ""}>{escape(option_label(c))}</option>'
@@ -324,8 +324,12 @@ def selector(rates: DisplayRates | None = None) -> str:
     )
     return (
         '<div class="valuta"><label for="valuta-keuze">Valuta</label>'
-        '<select id="valuta-keuze" name="valuta" aria-describedby="valuta-uitleg">'
-        f"{options}</select></div>"
+        '<select id="valuta-keuze" name="valuta" aria-describedby="valuta-hulp">'
+        f"{options}</select>"
+        '<p class="valuta-hulp" id="valuta-hulp">Prijzen worden in deze valuta getoond. '
+        f"{escape(disclosure(rates))}</p></div>"
+        '<p class="valuta-zonder-js">Prijzen worden in EUR getoond. Een andere valuta kiezen '
+        "kan alleen met JavaScript aan.</p>"
     )
 
 

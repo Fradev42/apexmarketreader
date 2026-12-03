@@ -1,4 +1,5 @@
-// Browser check of the currency selector (manual; needs Playwright and a built, served site):
+// Browser check of the currency setting (manual; needs Playwright and a built, served site).
+// The select is on /systeem/ only; every other page applies the stored choice.
 //   node tests/browser/valuta-check.js http://localhost:8765/ [screenshot prefix]
 const { chromium } = require('playwright');
 const base = process.argv[2] || 'http://localhost:8765/';
@@ -34,8 +35,10 @@ const PAGES = { home: '', portfolio: 'klanten/klant-a-collectie-leie/', lot: 'lo
   out.lotEUR = { sel: s.sel, selectShown: s.visibleSelect, first: s.mains.slice(0, 3), gbpOrigShown: s.origsShown.filter(o => o.cur === 'GBP').every(o => o.shown) };
   const pctEUR = s.pcts;
   if (prefix) await p.screenshot({ path: `${prefix}-lot-eur-1440.png`, fullPage: true });
-  // 2. switch to GBP
+  // 2. switch to GBP on the system page, then back to the lot
+  await p.goto(base + 'systeem/');
   await p.selectOption('#valuta-keuze', 'GBP');
+  await p.goto(base + gbpLot);
   s = await snap();
   out.lotGBP = { first: s.mains.slice(0, 3), gbpOrigHidden: s.origsShown.filter(o => o.cur === 'GBP').every(o => !o.shown), eurOrigShown: s.origsShown.filter(o => o.cur === 'EUR').every(o => o.shown), pctsUnchanged: s.pcts === pctEUR, allMainsGBP: s.mains.every(m => /£/.test(m)) };
   if (prefix) await p.screenshot({ path: `${prefix}-lot-gbp-1440.png`, fullPage: true });
@@ -46,9 +49,10 @@ const PAGES = { home: '', portfolio: 'klanten/klant-a-collectie-leie/', lot: 'lo
     out[name + 'GBP'] = { sel: s.sel, allMainsGBP: s.mains.every(m => /£/.test(m)), aggOrig: s.aggOrig, sample: s.mains.slice(0, 4) };
     if (prefix) await p.screenshot({ path: `${prefix}-${name}-gbp-1440.png`, fullPage: true });
   }
-  await p.reload(); s = await snap(); out.reloadSel = s.sel;
+  await p.goto(base + 'systeem/'); await p.reload(); s = await snap(); out.reloadSel = s.sel;
   // 4. back to EUR: strings identical to the server's
   await p.selectOption('#valuta-keuze', 'EUR');
+  await p.goto(base + 'klanten/klant-a-collectie-leie/');
   const jsEUR = (await snap()).mains;
   const server = await (await ctx.request.get(base + 'klanten/klant-a-collectie-leie/')).text();
   const p2 = await ctx.newPage(); await p2.setContent(server.replace(/<script src=[^>]*valuta[^>]*><\/script>/, ''));

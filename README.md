@@ -113,9 +113,8 @@ the tests, ruff and the sample import, then renders a static status report with
 The site is generated at build time (no backend, no framework), in Dutch, in the APEX
 Collection Care house style (see [DESIGN.md](DESIGN.md)). Every page shares one layout
 (`layout.py`): the APEX Collection Care logo linking to the overview, the menu *Overzicht · Klanten ·
-Markt*, and on the right the *Valuta* selector with an ⓘ tooltip (the exchange-rate
-disclosure), a gear button to *Systeem* and a *Voorbeelddata* pill while all client data is
-fictitious; a footer with the brand, *Gegevens tot* (the latest sale or valuation date) and a
+Markt*, and on the right an ⓘ tooltip (the exchange-rate disclosure) and a gear button to
+*Systeem*, where the currency is chosen under *Instellingen*; a footer with the brand, *Gegevens tot* (the latest sale or valuation date) and a
 link to *Systeem*. Version, commit and build time are at the top of `/systeem/`. Shared
 components in `layout.py`: `tooltip()` (hover and keyboard focus, Escape closes it),
 `pill()` (a quiet neutral marker) and `badge(text, tone)` (status, tones success / warning /
@@ -152,14 +151,16 @@ underlying figures in a collapsed table. Amounts are shown as `€ 1.234.567` an
 `<span class="money" data-amount data-currency data-kind>` with the EUR figure as the main
 line and, when the original currency differs, the original in parentheses on a second line.
 Totals, sums, medians and changes are EUR aggregates and never get a parenthetical. The
-server writes EUR, so pages read fully without JavaScript. The *Valuta* selector in the top
-bar (EUR, GBP, CHF, USD) converts every amount in the browser (`static/valuta.js`, no
+server writes EUR, so pages read fully without JavaScript. The *Valuta* setting under
+*Instellingen* on `/systeem/` (EUR, GBP, CHF, USD; behind the gear in the top bar) converts every amount in the browser (`static/valuta.js`, no
 libraries), formats it with `Intl.NumberFormat('nl-BE')` and remembers the choice in
-`localStorage`. Percentages are never converted.
+`localStorage` (`apex-valuta`), which every page applies on load. Percentages are never
+converted.
 
 All conversions use one indicative rate per currency: the latest stored ECB reference rate
 (`load-fx`), embedded once per page as `<script type="application/json" id="fx-rates">`
-with its date. No rate is fetched from the web. The selector carries the disclosure
+with its date. No rate is fetched from the web. The setting's helper text and the ⓘ in the
+top bar carry the disclosure
 *Omgerekend aan indicatieve koers van <datum>; niet de koers op de verkoopdatum.* The
 Python and JavaScript formatters are checked against the same fixture
 (`tests/fixtures/money_format.json`), and a build test fails on any amount rendered outside

@@ -43,6 +43,12 @@ def test_build_site(session: Session, tmp_path: Path) -> None:
 
     assert "Carrera RS 2.7 Touring" in market
     assert "\u20ac\u00a0621.000" in market
+    # The currency setting: first section of /systeem/, before Build en status.
+    settings = system[system.index('id="instellingen"') : system.index('id="status-titel"')]
+    assert '<h2 id="instellingen-titel">Instellingen</h2>' in settings
+    assert '<label for="valuta-keuze">Valuta</label>' in settings
+    assert '<option value="EUR" selected>EUR €</option>' in settings
+    assert "Prijzen worden in deze valuta getoond." in settings
     # The developer content moved to /systeem/.
     assert "cannot read an amount from" in system  # failed row is shown with reason
     assert "<td>19</td><td>result_price</td><td>about thirty thousand</td>" in system
@@ -56,11 +62,11 @@ def test_build_site(session: Session, tmp_path: Path) -> None:
     assert ">abcdef1</a>" in build and f"v{__version__}" in build and "UTC" in build
     assert (site / "_headers").exists()
     assert "noindex" in (site / "_headers").read_text(encoding="utf-8")
-    # One stylesheet, the logo linking home and the sample-data badge.
+    # One stylesheet and the logo linking home; no sample-data badge, no currency select.
     header = home[home.index("<header") : home.index("</header>")]
     assert '<a class="merk" href="./">' in header
     assert 'src="assets/apex-logo.svg"' in header
-    assert "Voorbeelddata" in header
+    assert "Voorbeelddata" not in header and "valuta-keuze" not in header
     assert '<meta name="robots" content="noindex,nofollow">' in home
     assert '<link rel="stylesheet" href="assets/apex.css">' in home
     css = (site / "assets" / "apex.css").read_text(encoding="utf-8")
@@ -114,7 +120,6 @@ def test_one_page_per_lot_and_none_for_failed_rows(session: Session, tmp_path: P
     assert not any("triumph" in p or "lotus" in p for p in pages)  # the two failed rows
     for page in (site / "lots").glob("*/index.html"):
         html = page.read_text(encoding="utf-8")
-        assert ">Voorbeelddata</span>" in html  # the pill in the top bar
         assert "NaN" not in html
         assert '<link rel="stylesheet" href="../../assets/apex.css">' in html
         assert '<a class="merk" href="../../">' in html

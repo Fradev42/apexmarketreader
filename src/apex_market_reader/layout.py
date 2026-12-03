@@ -1,9 +1,9 @@
 """The shared page layout and the building blocks every page uses.
 
 One base layout (:func:`page`): the top bar with the APEX logo (top left, links home),
-the main navigation with the active page marked and, on the right, the currency selector
-with an ⓘ tooltip (the exchange-rate disclosure), a gear button to the system page and the
-"Voorbeelddata" pill; then the content; then a calm footer (brand, data date, Systeem).
+the main navigation with the active page marked and, on the right, an ⓘ tooltip (the
+exchange-rate disclosure) and a gear button to the system page, where the currency is
+chosen; then the content; then a calm footer (brand, data date, Systeem).
 Shared components: the tooltip (:func:`tooltip`), two non-interactive labels
 (:func:`pill`, neutral; :func:`badge`, a status with a tone). Plus: KPI tiles, signed
 deltas (sign + arrow + colour, never colour alone), the photo slot with its branded
@@ -29,7 +29,6 @@ from apex_market_reader.money import (
     disclosure,
     money,
     rates_script,
-    selector,
     titled,
 )
 
@@ -38,7 +37,7 @@ FAVICON_FILE = "assets/apex-favicon.svg"  # its "A" on a rounded brand-green squ
 STYLESHEET = "assets/apex.css"
 FORMAT_SCRIPT = "assets/opmaak.js"  # formatting (twin of formatting.py)
 CURRENCY_SCRIPT = "assets/valuta.js"
-# Runs in <head>, before anything is drawn: marks that JS runs (the currency selector is
+# Runs in <head>, before anything is drawn: marks that JS runs (the currency setting is
 # only shown then) and, when another currency was chosen before, hides the amounts until
 # valuta.js has converted them, so EUR never flashes. A timer lifts that if it fails.
 HEAD_SCRIPT = (
@@ -55,7 +54,7 @@ NAV = (
     ("klanten", "Klanten", "klanten/"),
     ("markt", "Markt", "markt/"),
 )
-# The system page is not in the menu: a gear button next to the currency selector leads there.
+# The system page is not in the menu: a gear button at the right of the top bar leads there.
 SYSTEM = ("systeem", "Systeem", "systeem/")
 
 
@@ -116,7 +115,6 @@ class Chrome:
     """What the top bar and footer show; the same on every page of one build."""
 
     built_at: dt.datetime
-    sample_data: bool = True  # shows the "Voorbeelddata" pill
     fonts: tuple[str, ...] = ()  # stylesheet hrefs of the self-hosted web fonts
     data_until: dt.date | None = None  # the latest sale or valuation date (footer)
 
@@ -160,7 +158,7 @@ def monogram(make: str) -> str:
 
 
 def pill(text: str, title: str = "") -> str:
-    """A quiet, non-interactive marker (``Voorbeelddata``, ``Fictieve voorbeeldklant``):
+    """A quiet, non-interactive marker (``Fictieve voorbeeldklant``):
     muted text on a soft fill, no border, nothing that looks clickable."""
     t = f' title="{escape(title)}"' if title else ""
     return f'<span class="pill pill--neutral"{t}>{escape(text)}</span>'
@@ -183,11 +181,6 @@ def _topbar(root: str, active: str, chrome: Chrome) -> str:
     for key, label, href in NAV:
         current = ' aria-current="page"' if key == active else ""
         items.append(f'<li><a href="{f"{root}{href}" or "./"}"{current}>{label}</a></li>')
-    sample = (
-        pill("Voorbeelddata", "Alle klanten, wagens en prijzen op deze site zijn verzonnen.")
-        if chrome.sample_data
-        else ""
-    )
     info = tooltip(disclosure(), tip_id="valuta-uitleg", label="Over de wisselkoers")
     key, label, href = SYSTEM
     current = ' aria-current="page"' if key == active else ""
@@ -200,7 +193,7 @@ def _topbar(root: str, active: str, chrome: Chrome) -> str:
 <a class="merk" href="{root or "./"}"><img src="{root}{LOGO_FILE}"
   alt="APEX Collection Care — naar het overzicht" width="{LOGO_WIDTH}" height="{LOGO_HEIGHT}"></a>
 <nav class="hoofdmenu" aria-label="Hoofdmenu"><ul>{"".join(items)}</ul></nav>
-<div class="topbalk-meta"><div class="valuta-groep">{selector()}{info}</div>{gear}{sample}</div>
+<div class="topbalk-meta">{info}{gear}</div>
 </div>
 </header>"""
 

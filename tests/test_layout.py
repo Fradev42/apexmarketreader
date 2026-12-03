@@ -18,7 +18,9 @@ def test_tooltip_is_a_described_button() -> None:
 
 
 def test_pill_and_status_badges_are_plain_labels() -> None:
-    assert pill("Voorbeelddata") == '<span class="pill pill--neutral">Voorbeelddata</span>'
+    assert pill("Fictieve voorbeeldklant") == (
+        '<span class="pill pill--neutral">Fictieve voorbeeldklant</span>'
+    )
     for tone in ("success", "warning", "error", "neutral"):
         html = badge("geslaagd", tone)
         assert html == f'<span class="badge badge--status badge--{tone}">geslaagd</span>'

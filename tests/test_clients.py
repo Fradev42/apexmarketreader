@@ -117,14 +117,17 @@ def test_every_page_builds_with_the_logo_link(session: Session, tmp_path: Path) 
         current = re.search(r'<a href="[^"]*" aria-current="page">([^<]+)</a>', nav)
         key = rel.split("/")[0]
         assert (current.group(1) if current else None) == active[key], rel
-        # The gear: right after the currency selector, marked current on the system page.
+        # The right side holds only the ⓘ tooltip and the gear (current on Systeem); the
+        # currency setting lives on the system page and there is no sample-data pill.
         meta = html[html.index('<div class="topbalk-meta">') : html.index("</header>")]
         gear = re.search(r'<a class="systeemknop" href="([^"]+)" ([^>]*)>', meta)
         assert gear is not None and gear.group(1) == f"{'../' * depth}systeem/", rel
         assert 'aria-label="Systeem" title="Systeem"' in gear.group(2), rel
         assert ('aria-current="page"' in gear.group(2)) == (key == "systeem"), rel
-        assert meta.index('id="valuta-keuze"') < gear.start() < meta.index("Voorbeelddata")
-        # The disclosure lives in the \u24d8 tooltip next to the selector, not under the nav.
+        assert 'id="valuta-keuze"' not in html or key == "systeem", rel
+        assert "Voorbeelddata" not in html and "pill" not in meta, rel
+        assert re.findall(r'class="(tip-knop|systeemknop)', meta) == ["tip-knop", "systeemknop"]
+        # The disclosure lives in the \u24d8 tooltip, not under the nav.
         assert "topbalk-koers" not in html, rel
         tip = (
             '<span class="tip-tekst" role="tooltip" id="valuta-uitleg">Omgerekend aan '
@@ -132,9 +135,6 @@ def test_every_page_builds_with_the_logo_link(session: Session, tmp_path: Path) 
         )
         assert tip in meta and meta.index(tip) < gear.start(), rel
         assert 'aria-label="Over de wisselkoers" aria-describedby="valuta-uitleg"' in meta
-        # Voorbeelddata is a quiet pill, never a bordered badge.
-        assert '<span class="pill pill--neutral" title=' in meta, rel
-        assert "badge--voorbeeld" not in html, rel
 
 
 def test_portfolio_page(session: Session, tmp_path: Path) -> None:
@@ -199,7 +199,6 @@ def test_build_refuses_real_client_data(session: Session, tmp_path: Path) -> Non
     site = _build(session, tmp_path, environ={"APEX_ALLOW_PRIVATE_CLIENT_PAGES": "1"})
     html = (site / "klanten/klant-x/index.html").read_text(encoding="utf-8")
     assert "Fictieve voorbeeldklant" not in html
-    assert "Voorbeelddata" not in (site / "index.html").read_text(encoding="utf-8")
 
 
 def test_home_opens_with_risers_and_fallers(session: Session, tmp_path: Path) -> None:
@@ -271,5 +270,7 @@ def test_every_amount_goes_through_the_money_helper(session: Session, tmp_path: 
     for path in site.rglob("index.html"):
         html = path.read_text(encoding="utf-8")
         assert stray_amounts(html) == [], path
-        assert html.count('id="fx-rates"') == 1 and 'id="valuta-keuze"' in html, path
+        assert html.count('id="fx-rates"') == 1, path
+        # The currency is chosen once, under Instellingen on the system page.
+        assert ('id="valuta-keuze"' in html) == (path.parent.name == "systeem"), path
         assert "valuta.js" in html, path

@@ -110,6 +110,7 @@ from apex_market_reader.money import (
     load_display_rates,
     money,
     money_range,
+    selector,
     title_attr,
     titled,
     using_rates,
@@ -927,9 +928,15 @@ def render_system(
     body = f"""
 <section class="paginakop"><div class="wrap">
 <h1>Systeem</h1>
-<p class="intro">Technische informatie over deze build: status van tests en lint, de
-kwaliteit van de ingeladen gegevens, de gebruikte wisselkoersen en het databankschema.</p>
+<p class="intro">Instellingen voor de weergave en technische informatie over deze build:
+status van tests en lint, de kwaliteit van de ingeladen gegevens, de gebruikte
+wisselkoersen en het databankschema.</p>
 <p class="kop-meta">{coverage_line(rows, data.updated_at)}</p>
+</div></section>
+<section id="instellingen" class="sectie sectie--vlak sectie--compact"
+  aria-labelledby="instellingen-titel"><div class="wrap">
+<h2 id="instellingen-titel">Instellingen</h2>
+<div class="kaart instellingen">{selector()}</div>
 </div></section>
 <section class="sectie sectie--compact" aria-labelledby="status-titel"><div class="wrap">
 <h2 id="status-titel">Build en status</h2>
@@ -1630,7 +1637,6 @@ def _write_pages(
     data = load_site_data(session, fx)
     chrome = Chrome(
         built_at=now,
-        sample_data=all(c.fictitious for c in clients),
         fonts=tuple(fonts),
         data_until=latest_data_date(session),
     )

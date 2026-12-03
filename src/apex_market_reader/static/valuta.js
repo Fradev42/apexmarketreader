@@ -2,8 +2,10 @@
  *
  * The server renders every amount in EUR as <span class="money" data-amount="…"
  * data-currency="…" data-kind="original|aggregate">. This script converts them to the
- * currency chosen in the top bar, with the indicative rates embedded in the page
- * (<script type="application/json" id="fx-rates">), and remembers the choice.
+ * currency chosen under Instellingen on the system page (the gear in the top bar), with
+ * the indicative rates embedded in the page (<script type="application/json"
+ * id="fx-rates">). The choice is kept in localStorage ("apex-valuta") and applied on every
+ * page; only the system page has the select.
  *
  * Amounts are minor units. A conversion goes via EUR cents, rounded half away from
  * zero, exactly as the server does (money.py), so the EUR strings are identical.
@@ -141,22 +143,37 @@
   var doc = global.document;
   var done = function () { doc.documentElement.removeAttribute('data-valuta-wacht'); };
   var source = doc.getElementById('fx-rates');
-  var select = doc.getElementById('valuta-keuze');
-  if (!source || !select) { done(); return; }
+  var select = doc.getElementById('valuta-keuze');  /* only on the system page */
+  if (!source) { done(); return; }
   var rates;
   try { rates = JSON.parse(source.textContent); } catch (e) { done(); return; }
   var allowed = rates.currencies || ['EUR'];
 
-  var stored = null;
-  try { stored = global.localStorage.getItem(KEY); } catch (e) { stored = null; }
-  var current = allowed.indexOf(stored) >= 0 ? stored : 'EUR';
-  select.value = current;
+  function stored() {
+    var value = null;
+    try { value = global.localStorage.getItem(KEY); } catch (e) { value = null; }
+    return allowed.indexOf(value) >= 0 ? value : 'EUR';
+  }
+
+  var current = stored();
+  if (select) select.value = current;
   if (current !== 'EUR') apply(current, rates, doc);
   done();
 
-  select.addEventListener('change', function () {
-    var value = allowed.indexOf(select.value) >= 0 ? select.value : 'EUR';
-    apply(value, rates, doc);
-    try { global.localStorage.setItem(KEY, value); } catch (e) { /* private mode */ }
+  /* A page restored from the back/forward cache still shows the currency it had; the
+     choice may have changed on the system page since. */
+  global.addEventListener('pageshow', function (event) {
+    if (!event.persisted) return;
+    var now = stored();
+    if (select) select.value = now;
+    if (now !== doc.documentElement.getAttribute('data-valuta')) apply(now, rates, doc);
   });
+
+  if (select) {
+    select.addEventListener('change', function () {
+      var value = allowed.indexOf(select.value) >= 0 ? select.value : 'EUR';
+      apply(value, rates, doc);
+      try { global.localStorage.setItem(KEY, value); } catch (e) { /* private mode */ }
+    });
+  }
 })(this);

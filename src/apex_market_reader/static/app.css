@@ -58,21 +58,20 @@
 .hoofdmenu a[aria-current="page"] { color: var(--kleur-tekst); border-bottom: var(--tab-actief); }
 .topbalk-meta {
   grid-area: meta; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
-  gap: 0.25rem 0.9rem; margin: 0; max-width: none; font-size: var(--klein);
+  gap: 0.25rem 0.4rem; margin: 0; max-width: none; font-size: var(--klein);
   color: var(--kleur-tekst-zacht);
 }
-/* The system page: a gear next to the currency selector, not a menu item. At least 44 px
+/* The system page: a gear at the right of the top bar, not a menu item. At least 44 px
    square; active like every other tab (the bordeaux underline). */
 .systeemknop {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
-  width: max(2.75rem, 44px); height: max(2.75rem, 44px); color: var(--kleur-tekst);
+  width: max(2.75rem, 44px); height: 3rem; color: var(--kleur-tekst);  /* as tall as a tab */
   border-radius: var(--radius) var(--radius) 0 0; border-bottom: 3px solid transparent;
 }
 .systeemknop:hover { background: var(--kleur-vlak); color: var(--kleur-tekst); }
 .systeemknop:focus-visible { outline: 3px solid var(--kleur-focus); outline-offset: 2px; }
 .systeemknop[aria-current="page"] { border-bottom: var(--tab-actief); }
 .tandwiel { width: 1.5rem; height: 1.5rem; }
-.valuta-groep { display: inline-flex; align-items: center; gap: 0.15rem; }
 
 /* ── Tooltip (shared component, layout.tooltip) ─────────────
    Opens on hover and on keyboard focus (CSS only, so also without JS); a tap toggles it
@@ -115,7 +114,8 @@
   .hoofdmenu a { min-height: 3rem; }
 }
 @media (max-width: 30em) {
-  .merk img { width: 13rem; }
+  .topbalk-in { column-gap: 1rem; }
+  .merk img { width: 11rem; }
   .hoofdmenu a { padding: 0 0.7rem; }
 }
 
@@ -203,7 +203,7 @@ main:has(> .sectie--vlak:last-child) { background: var(--kleur-vlak); }  /* no t
   display: inline-block; border: 0; font-family: var(--font-tekst); font-size: var(--klein);
   line-height: 1.45; white-space: nowrap; cursor: default; vertical-align: baseline;
 }
-/* pill--neutral: a quiet marker (Voorbeelddata, Fictieve voorbeeldklant) */
+/* pill--neutral: a quiet marker (Fictieve voorbeeldklant) */
 .pill--neutral {
   padding: 0.05rem 0.7rem; border-radius: 999px; font-weight: 500;
   background: var(--kleur-pill-vlak); color: var(--kleur-pill-tekst);
@@ -515,12 +515,19 @@ main:has(> .sectie--vlak:last-child) { background: var(--kleur-vlak); }  /* no t
   .periodes a { padding: 0.5rem 0.4rem; text-align: center; line-height: 1.25; }
 }
 
-/* ── Valuta (currency selector) and amounts ─────────────── */
-.valuta { display: none; align-items: center; gap: 0.5rem; line-height: 1.2; }
-html.js .valuta { display: inline-flex; }
+/* ── Valuta (the currency setting on the system page) and amounts ── */
+.instellingen { max-width: 40rem; }
+.valuta {
+  display: none; grid-template-columns: auto minmax(0, 1fr); align-items: center;
+  gap: 0.5rem 1rem; line-height: 1.2;
+}
+html.js .valuta { display: grid; }
+html.js .valuta-zonder-js { display: none; }
+.valuta-zonder-js { margin: 0; }
 .valuta label { margin: 0; font-weight: 600; color: var(--kleur-tekst); }  /* centred on the select */
 .valuta select {
-  min-height: 2.75rem; padding: 0.35rem 2.1rem 0.35rem 0.75rem; font: inherit; font-size: 1rem;
+  justify-self: start; width: auto; min-width: 9rem; min-height: 2.75rem;
+  padding: 0.35rem 2.1rem 0.35rem 0.75rem; font: inherit; font-size: 1rem;
   font-weight: 600; color: var(--kleur-accent); background-color: var(--kleur-wit);
   border: 2px solid var(--kleur-lijn-sterk); border-radius: var(--radius); cursor: pointer;
   appearance: none;
@@ -531,10 +538,8 @@ html.js .valuta { display: inline-flex; }
 }
 .valuta select:hover { border-color: var(--kleur-accent); }
 .valuta select:focus-visible { outline: 3px solid var(--kleur-focus); outline-offset: 2px; }
-@media (max-width: 30em) {
-  .valuta label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .topbalk-meta { gap: 0.25rem 0.5rem; }
-  .valuta select { padding-left: 0.5rem; }
+.valuta-hulp {
+  grid-column: 1 / -1; margin: 0; color: var(--kleur-tekst-zacht); font-size: var(--klein);
 }
 html[data-valuta-wacht] .money { visibility: hidden; }
 .money { display: inline-block; }
