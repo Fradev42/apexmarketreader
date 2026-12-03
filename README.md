@@ -112,16 +112,23 @@ the tests, ruff and the sample import, then renders a static status report with
 
 The site is generated at build time (no backend, no framework), in Dutch, in the APEX
 Collection Care house style (see [DESIGN.md](DESIGN.md)). Every page shares one layout
-(`layout.py`): the APEX Collection Care logo linking to the overview, the menu *Overzicht · Klanten ·
-Markt*, and on the right an ⓘ tooltip (the exchange-rate disclosure) and a gear button to
-*Systeem*, where the currency is chosen under *Instellingen*; a footer with the brand,
+(`layout.py`): a compact top bar (about 56 px, one row at every width) with the APEX
+Collection Care logo linking to the overview (its "A" mark on narrow screens), the menu
+*Overzicht · Klanten · Markt · Systeem* (the currency is chosen under *Instellingen* on
+Systeem), and on the right the status chip *Data · 3 dec. 18:10 ✓* linking to Systeem.
+One status (`system_report.BuildStatus`, per build) drives the chip, the problem badge on
+the Systeem link (*Systeem ●2*: unreadable rows, plus one each for failing tests or lint)
+and the Samenvatting on Systeem: ✓ OK, ! aandacht (unreadable rows), ✕ fout (tests or lint
+failing). In the browser `static/status.js` can only raise it when the build is old:
+aandacht after `APEX_STATUS_WARN_HOURS` (48), fout after `APEX_STATUS_ERROR_HOURS` (168).
+A footer with the brand,
 *Gegevens tot* (the later of the latest sale date and the latest holding valuation date; a
 tooltip says which), *Opgebouwd op* (the build time) and a link to *Systeem*. Both footer
 dates come from one query (`system_report.data_date`); no other page shows an "updated" date. Shared
 components in `layout.py`: `tooltip()` (hover and keyboard focus, Escape closes it),
 `pill()` (a quiet neutral marker) and `badge(text, tone)` (status, tones success / warning /
-error / neutral); none of them has a border or looks clickable. The active tab, the gear
-included, is a bordeaux underline.
+error / neutral); none of them has a border or looks clickable. The active tab is a
+bordeaux underline.
 
 **Formatting.** Every number, percentage, date, amount and exchange rate a reader sees comes
 from `formatting.py` (and its JavaScript twin `static/opmaak.js`, checked against the same
@@ -323,7 +330,7 @@ src/apex_market_reader/
   system_report.py   build_system_report(): every figure on /systeem/, from the DB at build time
   system_page.py     renders /systeem/ from that report
   definitions.py     the metric definitions, shared by footnotes and the Systeem glossary
-  static/            apex-thema.css (theme), app.css, markt.css, logo SVGs
+  static/            apex-thema.css (theme), app.css, markt.css, logo SVGs, status.js
 media/holdings/      photos per client and car (none in the repository)
 migrations/          Alembic
 tests/               pytest (unit + Postgres integration), fixtures/

@@ -39,8 +39,8 @@ def test_names_do_not_break_at_hyphens() -> None:
     assert monogram("lancia") == '<span class="monogram" aria-hidden="true">L</span>'
 
 
-def test_gear_is_bold_when_current_without_moving() -> None:
+def test_header_has_no_icon_buttons_and_a_flat_bar() -> None:
     css = (ROOT_STATIC / "app.css").read_text(encoding="utf-8")
-    assert '.systeemknop[aria-current="page"] .tandwiel { stroke-width: 2.75; }' in css
-    rules = re.findall(r"\.systeemknop[^{]*\{[^}]*\}", css)
-    assert rules and not any("border-bottom" in r or "tab-actief" in r for r in rules)
+    assert "systeemknop" not in css and "tandwiel" not in css and "topbalk-meta" not in css
+    bar = re.search(r"\.topbalk-in \{[^}]*\}", css)
+    assert bar is not None and "height: 3rem" in bar.group(0)

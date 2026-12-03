@@ -214,6 +214,51 @@ class Command:
 
 
 @dataclass(frozen=True)
+class BuildStatus:
+    """Is the data correct? The one status behind the header chip, the problem badge on
+    the Systeem link and the Samenvatting on /systeem/, so the three never disagree.
+
+    Problems are counted per unreadable row (not per error in it), plus one for failing
+    tests and one for failing lint. State: ``fout`` when tests or lint fail, ``aandacht``
+    when rows could not be read, else ``ok``. (The browser can only raise the state when
+    the build is old, see ``static/status.js``.)"""
+
+    failed_rows: int
+    tests_failed: bool = False
+    lint_failed: bool = False
+
+    @property
+    def issues(self) -> int:
+        return self.failed_rows + int(self.tests_failed) + int(self.lint_failed)
+
+    @property
+    def state(self) -> str:
+        if self.tests_failed or self.lint_failed:
+            return "fout"
+        return "aandacht" if self.failed_rows else "ok"
+
+    @property
+    def reasons(self) -> tuple[str, ...]:
+        """The problems in plain Dutch, worst first; empty when all is well."""
+        out = []
+        if self.tests_failed:
+            out.append("tests mislukt")
+        if self.lint_failed:
+            out.append("lint vond problemen")
+        if self.failed_rows:
+            n = self.failed_rows
+            out.append(f"{n} {'rij kon' if n == 1 else 'rijen konden'} niet gelezen worden")
+        return tuple(out)
+
+
+def build_status(session: Session, *, tests_failed: bool, lint_failed: bool) -> BuildStatus:
+    failed = _count(
+        session, RawDocument, RawDocument.normalisation_status == NormalisationStatus.FAILED
+    )
+    return BuildStatus(failed, tests_failed, lint_failed)
+
+
+@dataclass(frozen=True)
 class SystemReport:
     built_at: dt.datetime
     data_date: DataDate
@@ -236,7 +281,10 @@ class SystemReport:
     cpi: tuple[CpiSeries, ...]
     tables: tuple[TableInfo, ...]
     commands: tuple[Command, ...]
-    attention: tuple[str, ...] = field(default=())  # reasons; empty = all is well
+    status: BuildStatus = field(default_factory=lambda: BuildStatus(0))
+    # Other data-health points worth a look (duplicates, missing or stale valuations,
+    # unchecked terms); they do not count as problems in the status.
+    attention: tuple[str, ...] = field(default=())
 
     @property
     def sources_with_data(self) -> int:
@@ -818,8 +866,7 @@ def build_system_report(
     now: dt.datetime,
     stale_months: int = 12,
     slugs: Mapping[int, str] | None = None,
-    tests_failed: bool = False,
-    lint_failed: bool = False,
+    status: BuildStatus | None = None,
     commands: Callable[[], tuple[Command, ...]] = cli_commands,
 ) -> SystemReport:
     slugs = slugs or {}
@@ -835,15 +882,10 @@ def build_system_report(
     dupes = duplicates(session, slugs)
     clients = client_health(session, now.date(), stale_months)
 
+    if status is None:
+        status = build_status(session, tests_failed=False, lint_failed=False)
+
     attention = []
-    if tests_failed:
-        attention.append("tests mislukt")
-    if lint_failed:
-        attention.append("lint vond problemen")
-    if failed:
-        attention.append(
-            f"{len(failed)} {'rij kon' if len(failed) == 1 else 'rijen konden'} niet gelezen worden"
-        )
     if dupes:
         attention.append(f"{len(dupes)} mogelijke {'dubbel' if len(dupes) == 1 else 'dubbels'}")
     if clients.without_valuation:
@@ -870,6 +912,7 @@ def build_system_report(
         observations=_count(session, Observation),
         raw_documents=_count(session, RawDocument),
         failed_documents=len(failed),
+        status=status,
         sources=sources,
         stages=stages,
         other_inputs=others,

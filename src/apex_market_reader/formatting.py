@@ -30,6 +30,7 @@ Rounding is always half away from zero, on the decimal value (``Decimal(str(x))`
 
 import datetime as dt
 from decimal import ROUND_HALF_UP, Decimal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from apex_market_reader.normalise.parsing import CURRENCY_EXPONENTS
 
@@ -157,6 +158,27 @@ def format_datetime_utc(value: dt.datetime) -> str:
     """``3 dec. 2026, 09:05 UTC`` (the build time on the system page)."""
     utc = value.astimezone(dt.UTC) if value.tzinfo else value
     return f"{format_date(utc.date())}, {utc.hour:02d}:{utc.minute:02d} UTC"
+
+
+def local_time(value: dt.datetime) -> dt.datetime:
+    """``value`` in Belgian time (Europe/Brussels); UTC if the zone data is missing."""
+    utc = value if value.tzinfo else value.replace(tzinfo=dt.UTC)
+    try:
+        return utc.astimezone(ZoneInfo("Europe/Brussels"))
+    except ZoneInfoNotFoundError:  # pragma: no cover - only without system tz data
+        return utc.astimezone(dt.UTC)
+
+
+def format_datetime_short(value: dt.datetime) -> str:
+    """``3 dec. 18:10``, Belgian time (the status chip in the header)."""
+    t = local_time(value)
+    return f"{t.day} {MONTHS_SHORT[t.month - 1]} {t.hour:02d}:{t.minute:02d}"
+
+
+def format_datetime_local(value: dt.datetime) -> str:
+    """``3 dec. 2026, 18:10``, Belgian time (the status chip's explanation)."""
+    t = local_time(value)
+    return f"{format_date(t.date())}, {t.hour:02d}:{t.minute:02d}"
 
 
 # --------------------------------------------------------------------------- money

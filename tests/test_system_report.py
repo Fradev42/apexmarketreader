@@ -17,6 +17,7 @@ from apex_market_reader.site import BuildInfo, build_site
 from apex_market_reader.system_page import SECTIONS
 from apex_market_reader.system_report import (
     REASON_FALLBACK,
+    BuildStatus,
     build_system_report,
     cli_commands,
     data_date,
@@ -83,7 +84,8 @@ def test_failed_rows_are_counted_per_row(full: Session) -> None:
     assert [i.field for i in rows[19].issues] == ["result_price"]
     assert [i.field for i in rows[20].issues] == ["mileage", "currency"]
     assert {r.source for r in report.failed_rows} == {"Sample (fictitious)"}
-    assert "2 rijen konden niet gelezen worden" in report.attention
+    assert report.status.reasons == ("2 rijen konden niet gelezen worden",)
+    assert (report.status.issues, report.status.state) == (2, "aandacht")
 
 
 def test_sources_pipeline_and_clients(full: Session) -> None:
@@ -155,6 +157,7 @@ def test_empty_database_report(session: Session) -> None:
     assert report.data_date.date is None
     assert all(f.of == 0 and f.share is None for f in report.completeness)
     assert report.clients.holdings == 0 and report.attention == ()
+    assert report.status == BuildStatus(0) and report.status.state == "ok"
 
 
 def _site(session: Session, tmp_path: Path) -> Path:
@@ -201,3 +204,52 @@ def test_empty_database_site_builds(session: Session, tmp_path: Path) -> None:
     html = (_site(session, tmp_path) / "systeem" / "index.html").read_text(encoding="utf-8")
     for anchor, _ in SECTIONS:
         assert f'<section id="{anchor}"' in html
+
+
+@pytest.mark.parametrize(
+    ("status", "issues", "state", "reasons"),
+    [
+        (BuildStatus(0), 0, "ok", ()),
+        (BuildStatus(2), 2, "aandacht", ("2 rijen konden niet gelezen worden",)),
+        (BuildStatus(1), 1, "aandacht", ("1 rij kon niet gelezen worden",)),
+        (BuildStatus(0, tests_failed=True), 1, "fout", ("tests mislukt",)),
+        (
+            BuildStatus(2, tests_failed=True, lint_failed=True),
+            4,
+            "fout",
+            ("tests mislukt", "lint vond problemen", "2 rijen konden niet gelezen worden"),
+        ),
+    ],
+)
+def test_build_status(status: BuildStatus, issues: int, state: str, reasons: tuple) -> None:
+    assert (status.issues, status.state, status.reasons) == (issues, state, reasons)
+
+
+def test_one_status_for_badge_chip_and_summary(full: Session, tmp_path: Path) -> None:
+    """With failing tests and lint on top of the 2 unreadable rows, all three say 4 / fout."""
+    junit = tmp_path / "junit.xml"
+    junit.write_text('<testsuite tests="3" failures="1" errors="0" skipped="0"/>')
+    info = BuildInfo.from_env(lint="failure", junit=junit)
+    build_site(full, tmp_path / "site", info, tmp_path / "none", now=NOW)
+    for rel in ("index.html", "markt/index.html", "systeem/index.html"):
+        html = (tmp_path / "site" / rel).read_text(encoding="utf-8")
+        assert '<span class="probleembadge" data-status="fout" aria-hidden="true">' in html
+        assert "\u25cf4</span>" in html and "(4 problemen)" in html
+        assert '<a class="statuschip" href="' in html and 'data-status="fout"' in html
+        assert '<span class="statuschip-icoon" aria-hidden="true">\u2715</span>' in html
+    system = (tmp_path / "site" / "systeem" / "index.html").read_text(encoding="utf-8")
+    summary = system[system.index('<section id="samenvatting"') : system.index('id="instellingen"')]
+    assert '<span class="badge badge--status badge--error">Fout</span>' in summary
+    assert "Tests mislukt; lint vond problemen; 2 rijen konden niet gelezen worden." in summary
+    assert '<h3>Problemen</h3><p class="getal">4</p>' in summary
+
+
+def test_no_badge_and_ok_chip_without_problems(session: Session, tmp_path: Path) -> None:
+    html = (_site(session, tmp_path) / "index.html").read_text(encoding="utf-8")
+    assert "probleembadge" not in html
+    assert 'data-status="ok"' in html and "alles in orde" in html
+    assert '<span class="statuschip-icoon" aria-hidden="true">\u2713</span>' in html
+    # Built 3 Dec 2026 12:00 UTC = 13:00 in Brussels; thresholds from config.
+    assert '<span class="statuschip-tekst">Data \u00b7 3 dec. 13:00</span>' in html
+    assert 'data-built-at="2026-12-03T12:00:00Z"' in html
+    assert 'data-warn-after-hours="48" data-error-after-hours="168"' in html

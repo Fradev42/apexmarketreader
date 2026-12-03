@@ -32,48 +32,66 @@
 }
 .naar-inhoud:focus { top: 1rem; color: var(--kleur-op-groen); }
 
-/* ── Top bar ────────────────────────────────────────────── */
+/* ── Top bar: a compact work-tool bar (~56 px) ──────────────
+   One row at every width: logo, the menu (scrolls sideways when it does not fit), and a
+   right-hand group pushed to the far right (the status chip; room for search later). */
 .topbalk { background: var(--kleur-wit); border-bottom: var(--kaart-rand); }
 .topbalk-in {
-  display: grid; align-items: center; gap: 0 2rem;
-  grid-template-columns: auto 1fr auto; grid-template-areas: "merk menu meta";
-  min-height: 4.75rem;
+  display: flex; align-items: center; gap: 0 1.5rem; height: 3rem;  /* 54-57 px */
 }
-.merk { grid-area: merk; display: inline-flex; align-items: center; min-height: 3rem; }
-.merk img { width: 17rem; height: auto; }  /* APEX cap height about 1.35rem */
+.merk { flex: none; display: inline-flex; align-items: center; height: 100%; }
+.merk img { width: 12rem; height: auto; }  /* was 17rem; same proportions (507 x 40) */
 .merk:hover { opacity: 0.85; }
-.hoofdmenu { grid-area: menu; }
+.hoofdmenu { flex: 1 1 auto; min-width: 0; height: 100%; }
 .hoofdmenu ul {
-  display: flex; flex-wrap: wrap; gap: 0 0.5rem; list-style: none; margin: 0; padding: 0;
-  max-width: none;
+  position: relative; display: flex; flex-wrap: nowrap; gap: 0 0.25rem; height: 100%; list-style: none;
+  margin: 0; padding: 0; max-width: none; overflow-x: auto; scrollbar-width: none;
 }
 .hoofdmenu a {
-  display: inline-flex; align-items: center; min-height: 3rem; padding: 0 0.85rem;
-  color: var(--kleur-tekst); text-decoration: none; font-weight: 600;
-  border-bottom: 3px solid transparent;
+  display: inline-flex; align-items: center; gap: 0.35rem; height: 100%; padding: 0 0.7rem;
+  color: var(--kleur-tekst); text-decoration: none; font-weight: 600; font-size: 0.9rem;
+  white-space: nowrap; border-bottom: 3px solid transparent; border-top: 3px solid transparent;
 }
 .hoofdmenu a:hover { border-bottom-color: var(--kleur-lijn-sterk); }
+.hoofdmenu a:focus-visible { outline: 3px solid var(--kleur-focus); outline-offset: -3px; }
 /* The active tab: a bordeaux underline; the text stays near-black (green is for positive
-   values only). aria-current says it too. The gear has its own active state, below. */
+   values only). aria-current says it too. */
 .hoofdmenu a[aria-current="page"] { color: var(--kleur-tekst); border-bottom: var(--tab-actief); }
-.topbalk-meta {
-  grid-area: meta; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
-  gap: 0.25rem 0.4rem; margin: 0; max-width: none; font-size: var(--klein);
-  color: var(--kleur-tekst-zacht);
+/* Problems on Systeem: "●2" in the colour of the status chip (aria-hidden; a visually
+   hidden "(2 problemen)" follows it). */
+.probleembadge {
+  font-size: 0.8rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1;
+  padding: 0.15rem 0.35rem; border-radius: 999px;
 }
-/* The system page: a gear at the right of the top bar, not a menu item. At least 44 px
-   square. No underline: on /systeem/ (aria-current="page") the gear is drawn bolder. */
-.systeemknop {
+.probleembadge[data-status="aandacht"] {
+  background: var(--kleur-status-let-op-vlak); color: var(--kleur-status-let-op);
+}
+.probleembadge[data-status="fout"] {
+  background: var(--kleur-status-fout-vlak); color: var(--kleur-status-fout);
+}
+.topbalk-rechts { flex: none; display: flex; align-items: center; gap: 0.5rem; margin-left: auto; }
+/* The status chip: "Data · 3 dec. 18:10 ✓"; word, icon and colour say the same. Each state
+   sets the two colours once; the icon is the chip's background on a disc of its text. */
+.statuschip {
+  --chip-tekst: var(--kleur-status-succes); --chip-vlak: var(--kleur-status-succes-vlak);
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem;
+  min-height: 2rem; min-width: 44px; padding: 0 0.4rem 0 0.75rem; border-radius: 999px;
+  font-size: max(0.8rem, 15px); font-weight: 600; white-space: nowrap; text-decoration: none;
+  font-variant-numeric: tabular-nums; background: var(--chip-vlak); color: var(--chip-tekst);
+}
+.statuschip[data-status="aandacht"] {
+  --chip-tekst: var(--kleur-status-let-op); --chip-vlak: var(--kleur-status-let-op-vlak);
+}
+.statuschip[data-status="fout"] {
+  --chip-tekst: var(--kleur-status-fout); --chip-vlak: var(--kleur-status-fout-vlak);
+}
+.statuschip:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+.statuschip:focus-visible { outline: 3px solid var(--kleur-focus); outline-offset: 2px; }
+.statuschip-icoon {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
-  width: max(2.75rem, 44px); height: 3rem; color: var(--kleur-tekst);  /* as tall as a tab */
-  border-radius: var(--radius);
+  width: 1.3rem; height: 1.3rem; border-radius: 50%; font-size: 0.8rem; font-weight: 800;
+  line-height: 1; background: var(--chip-tekst); color: var(--chip-vlak);
 }
-.systeemknop:hover { background: var(--kleur-vlak); color: var(--kleur-tekst); }
-.systeemknop:focus-visible { outline: 3px solid var(--kleur-focus); outline-offset: 2px; }
-.tandwiel { width: 1.5rem; height: 1.5rem; stroke-width: 1.8; }
-/* Only the stroke changes: same 24 x 24 box, so nothing moves. 2.75 still fits the grid
-   (outer radius 10 + half the stroke stays inside 12). */
-.systeemknop[aria-current="page"] .tandwiel { stroke-width: 2.75; }
 
 /* ── Tooltip (shared component, layout.tooltip) ─────────────
    Opens on hover and on keyboard focus (CSS only, so also without JS); a tap toggles it
@@ -104,21 +122,22 @@
 .tip:hover .tip-tekst, .tip:focus-within .tip-tekst, .tip[data-open] .tip-tekst { display: block; }
 .tip[data-dicht] .tip-tekst { display: none; }
 @media (max-width: 60em) {
-  .topbalk-in {
-    grid-template-columns: auto 1fr; grid-template-areas: "merk meta" "menu menu";
-    padding-top: 0.5rem;
-  }
-  .hoofdmenu { border-top: var(--kaart-rand); margin-inline: calc(var(--rand) * -1); }
-  .hoofdmenu ul {
-    flex-wrap: nowrap; overflow-x: auto; padding-inline: calc(var(--rand) - 0.85rem);
-    scrollbar-width: none;
-  }
-  .hoofdmenu a { min-height: 3rem; }
+  .topbalk-in { gap: 0 0.75rem; }
+  .merk img { width: 9.5rem; }
+  .hoofdmenu a { padding: 0 0.5rem; }
 }
-@media (max-width: 30em) {
-  .topbalk-in { column-gap: 1rem; }
-  .merk img { width: 11rem; }
-  .hoofdmenu a { padding: 0 0.7rem; }
+/* Narrow: the logo becomes its "A" mark (<picture>), the chip just its icon; the menu
+   scrolls sideways rather than wrap, so the bar stays one row. */
+@media (max-width: 40em) {
+  .topbalk-in { gap: 0 0.35rem; padding-inline: 0.75rem; }
+  .merk img { width: 1.9rem; height: 1.9rem; }
+  .hoofdmenu ul { gap: 0; }
+  .hoofdmenu a { gap: 0.2rem; padding: 0 0.4rem; font-size: max(0.85rem, 15px); }
+  .probleembadge { padding: 0.1rem 0.25rem; }
+  /* Just the icon: a 44 px target; the link keeps its full accessible label. */
+  .statuschip { padding: 0; width: 44px; min-height: 44px; background: none; }
+  .statuschip-tekst { display: none; }
+  .statuschip-icoon { width: 1.6rem; height: 1.6rem; font-size: 0.9rem; }
 }
 
 /* ── Footer: sticks to the bottom of the window on short pages ── */

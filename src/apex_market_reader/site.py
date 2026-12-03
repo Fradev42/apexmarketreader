@@ -120,7 +120,12 @@ from apex_market_reader.portfolio import (
     portfolio,
 )
 from apex_market_reader.system_page import render_system_page
-from apex_market_reader.system_report import DataDate, build_system_report, data_date
+from apex_market_reader.system_report import (
+    DataDate,
+    build_status,
+    build_system_report,
+    data_date,
+)
 
 __all__ = ["PrivateClientDataError", "build_site"]
 
@@ -838,8 +843,7 @@ def render_system(
         now=now,
         stale_months=get_settings().apex_valuation_stale_months,
         slugs=data.slugs,
-        tests_failed=info.tests is not None and not info.tests.ok,
-        lint_failed=info.lint == "failure",
+        status=chrome.status,
     )
     return render_system_page(
         report,
@@ -1517,11 +1521,20 @@ def _write_pages(
     fx = IndicativeFx(current_rates())
     data = load_site_data(session, fx)
     dates = data_date(session)  # the footer and the system page read the same dates
+    settings = get_settings()
     chrome = Chrome(
         built_at=now,
         fonts=tuple(fonts),
         data_until=dates.date,
         data_basis=data_basis_text(dates),
+        # One status for the header chip, the Systeem badge and the Samenvatting.
+        status=build_status(
+            session,
+            tests_failed=info.tests is not None and not info.tests.ok,
+            lint_failed=info.lint == "failure",
+        ),
+        warn_hours=settings.apex_status_warn_hours,
+        error_hours=settings.apex_status_error_hours,
     )
     market = Market(data.rows, data.slugs, data.updated_at)
     portfolios = [portfolio(c, fx) for c in clients]

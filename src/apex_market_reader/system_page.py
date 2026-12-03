@@ -20,7 +20,7 @@ from apex_market_reader.formatting import (
     format_number,
     format_pct,
 )
-from apex_market_reader.layout import Chrome, badge, missing, page
+from apex_market_reader.layout import STATUS_LOOK, Chrome, badge, missing, page
 from apex_market_reader.money import current_rates, selector
 from apex_market_reader.system_report import (
     OTHER_DOMAIN,
@@ -167,21 +167,28 @@ def _tile(title: str, value: str, sub: str) -> str:
 
 
 def _summary(r: SystemReport, chrome_basis: str) -> str:
-    ok = not r.attention
-    status = badge("OK", "success") if ok else badge("Aandacht nodig", "warning")
+    # The same status as the header chip and the badge on the Systeem link.
+    st = r.status
+    label, tone, _icon = STATUS_LOOK[st.state]
     line = (
-        "Alles in orde: geen mislukte rijen, mogelijke dubbels of ontbrekende waarderingen."
-        if ok
-        else "; ".join(r.attention).capitalize() + "."
+        "Alles in orde: elke rij kon gelezen worden en er faalden geen tests of lint."
+        if st.state == "ok"
+        else "; ".join(st.reasons).capitalize() + "."
+    )
+    more = (
+        '<p class="status-extra">Verder na te kijken (telt niet als probleem): '
+        f"{escape('; '.join(r.attention))}.</p>"
+        if r.attention
+        else ""
     )
     c = r.clients
     data_date = r.data_date
     tiles = "".join(
         [
             _tile(
-                "Aandachtspunten",
-                _n(len(r.attention)),
-                "alles in orde" if ok else "zie de statusregel hierboven",
+                "Problemen",
+                _n(st.issues),
+                "geen" if not st.issues else "zie de statusregel hierboven",
             ),
             _tile(
                 "Waarnemingen",
@@ -212,7 +219,7 @@ def _summary(r: SystemReport, chrome_basis: str) -> str:
         ]
     )
     return (
-        f'<p class="status-regel">{status} {escape(line)}</p>'
+        f'<p class="status-regel">{badge(label, tone)} {escape(line)}</p>{more}'
         f'<div class="tegels tegels--samenvatting">{tiles}</div>'
     )
 

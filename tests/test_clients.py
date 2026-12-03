@@ -100,7 +100,7 @@ def test_every_page_builds_with_the_logo_link(session: Session, tmp_path: Path) 
     assert len([p for p in pages if p.startswith("lots/")]) == 31
 
     active = {"index.html": "Overzicht", "klanten": "Klanten", "markt": "Markt"}
-    active |= {"systeem": None, "lots": "Markt"}
+    active |= {"systeem": "Systeem", "lots": "Markt"}
     for rel in pages:
         html = (site / rel).read_text(encoding="utf-8")
         depth = rel.count("/")
@@ -113,20 +113,28 @@ def test_every_page_builds_with_the_logo_link(session: Session, tmp_path: Path) 
         assert f'<a href="{"../" * depth}systeem/">Systeem</a>' in foot, rel
         assert 'class="voet-merk"' in foot, rel
         nav = html[html.index('<nav class="hoofdmenu"') : html.index("</nav>")]
-        assert re.findall(r">([^<]+)</a>", nav) == ["Overzicht", "Klanten", "Markt"], rel
-        current = re.search(r'<a href="[^"]*" aria-current="page">([^<]+)</a>', nav)
+        labels = re.findall(r'<li><a href="[^"]*"(?: aria-current="page")?>([^<]+)', nav)
+        assert labels == ["Overzicht", "Klanten", "Markt", "Systeem"], rel
+        current = re.search(r'<a href="[^"]*" aria-current="page">([^<]+)', nav)
         key = rel.split("/")[0]
         assert (current.group(1) if current else None) == active[key], rel
-        # The right side holds only the gear (current, and drawn bolder, on Systeem); no
-        # info icon, no currency setting, no sample-data pill.
-        meta = html[html.index('<div class="topbalk-meta">') : html.index("</header>")]
-        gear = re.search(r'<a class="systeemknop" href="([^"]+)" ([^>]*)>', meta)
-        assert gear is not None and gear.group(1) == f"{'../' * depth}systeem/", rel
-        assert 'aria-label="Systeem" title="Systeem"' in gear.group(2), rel
-        assert ('aria-current="page"' in gear.group(2)) == (key == "systeem"), rel
+        # Systeem carries the problem badge: 2 unreadable rows in the fixture.
+        assert (
+            'Systeem<span class="probleembadge" data-status="aandacht" aria-hidden="true">'
+            '\u25cf2</span><span class="visueel-verborgen"> (2 problemen)</span></a>'
+        ) in nav, rel
+        # The right side: only the status chip (no gear, no info icon, no currency
+        # setting, no sample-data pill), linking to Systeem.
+        right = html[html.index('<div class="topbalk-rechts">') : html.index("</header>")]
+        chip = re.search(r'<a class="statuschip" href="([^"]+)" ([^>]*)>', right)
+        assert chip is not None and chip.group(1) == f"{'../' * depth}systeem/", rel
+        assert 'data-status="aandacht"' in chip.group(2), rel
+        assert "Status: Aandacht nodig. Gegevens opgebouwd op " in chip.group(2), rel
+        assert "2 rijen konden niet gelezen worden" in chip.group(2), rel
+        assert '<span class="statuschip-icoon" aria-hidden="true">!</span>' in right, rel
+        assert "systeemknop" not in html and "tandwiel" not in html, rel
         assert 'id="valuta-keuze"' not in html or key == "systeem", rel
-        assert "Voorbeelddata" not in html and "pill" not in meta, rel
-        assert re.findall(r'class="([a-z-]+)', meta) == ["topbalk-meta", "systeemknop", "tandwiel"]
+        assert "Voorbeelddata" not in html and "pill" not in right, rel
         assert "valuta-uitleg" not in html and "topbalk-koers" not in html, rel
 
 

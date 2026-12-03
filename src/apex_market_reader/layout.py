@@ -1,9 +1,10 @@
 """The shared page layout and the building blocks every page uses.
 
 One base layout (:func:`page`): the top bar with the APEX logo (top left, links home),
-the main navigation with the active page marked and, on the right, a gear button to the
-system page, where the currency is chosen (drawn bolder while on that page); then the
-content; then a calm footer (brand, data date, Systeem).
+the main navigation (Overzicht, Klanten, Markt, Systeem with a problem badge) with the
+active page marked and, on the right, the status chip (:func:`status_chip`: when the data
+was built and whether it is in order); then the content; then a calm footer (brand, data
+date, Systeem).
 Shared components: the tooltip (:func:`tooltip`), two non-interactive labels
 (:func:`pill`, neutral; :func:`badge`, a status with a tone). Plus: KPI tiles, signed
 deltas (sign + arrow + colour, never colour alone), the photo slot with its branded
@@ -18,11 +19,14 @@ components) + ``static/markt.css`` (market charts and tables).
 import datetime as dt
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from html import escape
+from pathlib import Path
 
 from apex_market_reader.formatting import (
     format_date,
+    format_datetime_local,
+    format_datetime_short,
     format_datetime_utc,
     format_pct,
     format_pct_change,
@@ -36,6 +40,7 @@ from apex_market_reader.money import (
     rates_script,
     titled,
 )
+from apex_market_reader.system_report import BuildStatus
 
 LOGO_FILE = "assets/apex-logo.svg"  # the official logo: APEX | Collection Care, horizontal
 FAVICON_FILE = "assets/apex-favicon.svg"  # its "A" on a rounded brand-green square
@@ -54,41 +59,30 @@ HEAD_SCRIPT = (
 # The logo's viewBox is 506.51 x 40.36.
 LOGO_WIDTH, LOGO_HEIGHT = 507, 40
 
+# Systeem ("is the data correct and fresh") is a menu item like the others; it carries the
+# problem badge, and the status chip at the right of the top bar links there too.
+SYSTEM = ("systeem", "Systeem", "systeem/")
 NAV = (
     ("overzicht", "Overzicht", ""),
     ("klanten", "Klanten", "klanten/"),
     ("markt", "Markt", "markt/"),
+    SYSTEM,
 )
-# The system page is not in the menu: a gear button at the right of the top bar leads there.
-SYSTEM = ("systeem", "Systeem", "systeem/")
-
-
-def _gear_path(teeth: int = 8, outer: float = 10.0, inner: float = 7.4) -> str:
-    """An outline gear on a 24 x 24 grid: flat-topped teeth joined by arcs."""
-    points = []
-    step = 360 / teeth
-    for i in range(teeth):
-        mid = i * step
-        for angle, radius in ((mid - 14, inner), (mid - 8, outer), (mid + 8, outer)):
-            a = math.radians(angle)
-            points.append((12 + radius * math.cos(a), 12 + radius * math.sin(a)))
-        a = math.radians(mid + 14)
-        points.append((12 + inner * math.cos(a), 12 + inner * math.sin(a)))
-    parts = [f"M{points[0][0]:.2f} {points[0][1]:.2f}"]
-    for i, (x, y) in enumerate(points[1:], start=1):
-        if i % 4 == 0:  # from one tooth to the next along the body
-            parts.append(f"A{inner} {inner} 0 0 1 {x:.2f} {y:.2f}")
-        else:
-            parts.append(f"L{x:.2f} {y:.2f}")
-    parts.append(f"A{inner} {inner} 0 0 1 {points[0][0]:.2f} {points[0][1]:.2f}Z")
-    return "".join(parts)
-
-
-GEAR_ICON = (
-    '<svg class="tandwiel" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" '
-    'focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" '
-    f'stroke-linejoin="round"><path d="{_gear_path()}"/><circle cx="12" cy="12" r="3"/></svg>'
+# How each status looks, everywhere it is shown (chip, badge, Samenvatting): a word, a
+# badge tone and an icon, so colour is never the only signal.
+STATUS_LOOK = {
+    "ok": ("OK", "success", "\u2713"),
+    "aandacht": ("Aandacht nodig", "warning", "!"),
+    "fout": ("Fout", "error", "\u2715"),
+}
+# On a narrow screen the menu scrolls sideways; bring the current page's item into view.
+MENU_SCRIPT = (
+    "(function(){var a=document.querySelector('.hoofdmenu [aria-current]');"
+    "if(a){var u=a.closest('ul');u.scrollLeft=Math.max(0,a.offsetLeft+a.offsetWidth-u.clientWidth)}"
+    "})();"
 )
+# The age check of the status chip (static/status.js), inlined in every page.
+STATUS_SCRIPT = (Path(__file__).parent / "static" / "status.js").read_text(encoding="utf-8")
 
 
 INFO_ICON = (
@@ -123,6 +117,9 @@ class Chrome:
     fonts: tuple[str, ...] = ()  # stylesheet hrefs of the self-hosted web fonts
     data_until: dt.date | None = None  # the latest sale or valuation date (footer)
     data_basis: str = ""  # which of the two it is, in words (footer tooltip)
+    status: BuildStatus = field(default_factory=lambda: BuildStatus(0))  # header chip, badge
+    warn_hours: int = 48  # the chip's age thresholds (config), read by static/status.js
+    error_hours: int = 168
 
 
 def tooltip(
@@ -194,23 +191,53 @@ def badge(text: str, tone: str, title: str = "") -> str:
     return f'<span class="badge badge--status badge--{tone}"{t}>{escape(text)}</span>'
 
 
+def _problem_badge(status: BuildStatus) -> str:
+    """``●2`` after the Systeem link while there are problems; nothing when there are none."""
+    n = status.issues
+    if not n:
+        return ""
+    words = f"{n} {'probleem' if n == 1 else 'problemen'}"
+    return (
+        f'<span class="probleembadge" data-status="{status.state}" aria-hidden="true">'
+        f'\u25cf{n}</span><span class="visueel-verborgen"> ({words})</span>'
+    )
+
+
+def status_chip(root: str, chrome: Chrome) -> str:
+    """``Data · 3 dec. 18:10 ✓``: when the site was built and whether the data is in order,
+    linking to Systeem. The state is set at build time; static/status.js can only raise it
+    when the build is old."""
+    st = chrome.status
+    label, _tone, icon = STATUS_LOOK[st.state]
+    built = chrome.built_at.astimezone(dt.UTC)
+    explain = f"Gegevens opgebouwd op {format_datetime_local(built)}"
+    explain += " \u00b7 " + ("; ".join(st.reasons) if st.reasons else "alles in orde")
+    return (
+        f'<a class="statuschip" href="{root}{SYSTEM[2]}" data-status="{st.state}" '
+        f'data-built-at="{built.strftime("%Y-%m-%dT%H:%M:%SZ")}" '
+        f'data-warn-after-hours="{chrome.warn_hours}" '
+        f'data-error-after-hours="{chrome.error_hours}" '
+        f'title="{escape(explain)}" aria-label="{escape(f"Status: {label}. {explain}")}">'
+        f'<span class="statuschip-tekst">Data \u00b7 {format_datetime_short(built)}</span>'
+        f'<span class="statuschip-icoon" aria-hidden="true">{icon}</span></a>'
+    )
+
+
 def _topbar(root: str, active: str, chrome: Chrome) -> str:
     items = []
     for key, label, href in NAV:
         current = ' aria-current="page"' if key == active else ""
-        items.append(f'<li><a href="{f"{root}{href}" or "./"}"{current}>{label}</a></li>')
-    key, label, href = SYSTEM
-    current = ' aria-current="page"' if key == active else ""
-    gear = (
-        f'<a class="systeemknop" href="{root}{href}" aria-label="{label}" title="{label}"'
-        f"{current}>{GEAR_ICON}</a>"
-    )
+        extra = _problem_badge(chrome.status) if key == SYSTEM[0] else ""
+        items.append(f'<li><a href="{f"{root}{href}" or "./"}"{current}>{label}{extra}</a></li>')
+    # The right-hand group: the chip now; room for a search control later.
     return f"""<header class="topbalk">
 <div class="wrap topbalk-in">
-<a class="merk" href="{root or "./"}"><img src="{root}{LOGO_FILE}"
-  alt="APEX Collection Care — naar het overzicht" width="{LOGO_WIDTH}" height="{LOGO_HEIGHT}"></a>
+<a class="merk" href="{root or "./"}"><picture>
+  <source media="(max-width: 40em)" srcset="{root}{FAVICON_FILE}" width="64" height="64">
+  <img src="{root}{LOGO_FILE}" alt="APEX Collection Care — naar het overzicht"
+  width="{LOGO_WIDTH}" height="{LOGO_HEIGHT}"></picture></a>
 <nav class="hoofdmenu" aria-label="Hoofdmenu"><ul>{"".join(items)}</ul></nav>
-<div class="topbalk-meta">{gear}</div>
+<div class="topbalk-rechts">{status_chip(root, chrome)}</div>
 </div>
 </header>"""
 
@@ -278,6 +305,8 @@ def page(
 {_footer(root, chrome)}
 {rates_script()}
 <script>{TOOLTIP_SCRIPT}</script>
+<script>{STATUS_SCRIPT}</script>
+<script>{MENU_SCRIPT}</script>
 <script src="{root}{FORMAT_SCRIPT}"></script>
 <script src="{root}{CURRENCY_SCRIPT}"></script>
 {js}</body></html>
