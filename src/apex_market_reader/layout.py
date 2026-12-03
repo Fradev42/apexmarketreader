@@ -142,6 +142,23 @@ def tooltip(
     )
 
 
+def unbroken(text: str) -> str:
+    """Escaped text in which no hyphenated word ("Mercedes-Benz", "E-Type") can break at
+    its hyphen: each such word sits in a nowrap span. Lines still break between words."""
+    words = []
+    for word in text.split(" "):
+        safe = escape(word)
+        words.append(f'<span class="nobr">{safe}</span>' if "-" in word else safe)
+    return " ".join(words)
+
+
+def monogram(make: str) -> str:
+    """A small neutral 40 px disc with the make's initial: stands in for a car photo in
+    compact lists while there is none (decorative; the row names the car)."""
+    initial = escape((make.strip()[:1] or "?").upper())
+    return f'<span class="monogram" aria-hidden="true">{initial}</span>'
+
+
 def pill(text: str, title: str = "") -> str:
     """A quiet, non-interactive marker (``Voorbeelddata``, ``Fictieve voorbeeldklant``):
     muted text on a soft fill, no border, nothing that looks clickable."""

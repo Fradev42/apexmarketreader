@@ -217,6 +217,10 @@ def test_home_opens_with_risers_and_fallers(session: Session, tmp_path: Path) ->
     )
     html = (site / "index.html").read_text(encoding="utf-8")
     assert "De markt en uw collectie" not in html and "uw collectie" not in html
+    # Recent results: text-only cards, the model name once, no placeholder image.
+    recent = html[html.index('id="recent-titel"') : html.index('id="klanten-titel"')]
+    assert recent.count('class="kaart autokaart autokaart--tekst"') == 6
+    assert "foto" not in recent
     assert "Naar de klanten" not in html
     main = html[html.index("<main") :]
     assert main.index('<section class="bewegers"') < main.index('id="kern-titel"')
@@ -230,8 +234,8 @@ def test_home_opens_with_risers_and_fallers(session: Session, tmp_path: Path) ->
     panel = html[html.index('id="periode-12m"') : html.index('id="periode-aankoop"')]
     risers = panel[panel.index("bewegers-kolom--stijgers") : panel.index("bewegers-kolom--dalers")]
     fallers = panel[panel.index("bewegers-kolom--dalers") : panel.index("bewegers-samenvatting")]
-    rise_links = re.findall(r'<a class="beweger" href="(klanten/[^"]+/)">', risers)
-    fall_links = re.findall(r'<a class="beweger" href="(klanten/[^"]+/)">', fallers)
+    rise_links = re.findall(r'<a class="beweger-naam" href="(klanten/[^"]+/)"', risers)
+    fall_links = re.findall(r'<a class="beweger-naam" href="(klanten/[^"]+/)"', fallers)
     assert len(rise_links) == 5 and len(fall_links) >= 3
     assert set(rise_links).isdisjoint(fall_links)
     for link in rise_links + fall_links:
@@ -244,6 +248,18 @@ def test_home_opens_with_risers_and_fallers(session: Session, tmp_path: Path) ->
     assert "\u25bc</span> \u221210,0\u202f%" in fallers
     assert "+€\u00a029.000" in risers and "\u2212€\u00a06.000" in fallers
     assert "austin-healey" not in panel  # sold
+    # Equal columns: the shorter list is padded with a quiet empty row.
+    rows_up = risers.count('<li class="beweger')
+    assert rows_up == fallers.count('<li class="beweger') == 5
+    assert fallers.count("beweger--leeg") == 5 - len(fall_links)
+    # Compact rows: a monogram (no big placeholder), the name unbreakable at its hyphen,
+    # the start date only in the tooltip, in the long form.
+    assert "foto" not in panel
+    assert '<span class="monogram" aria-hidden="true">M</span>' in risers
+    assert '<span class="nobr">Mercedes-Benz</span>' in risers
+    assert "(waardering" not in panel
+    assert 'role="tooltip" id="van-12m-klant-b-collectie-zwin-' in risers
+    assert ">Waardering van 15 november 2025</span>" in risers
     assert "Gewaardeerd in deze periode" in panel and "€\u00a01.104.500" in panel
 
 

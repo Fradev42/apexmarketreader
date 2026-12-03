@@ -2,7 +2,7 @@
 
 import pytest
 
-from apex_market_reader.layout import badge, pill, tooltip
+from apex_market_reader.layout import badge, monogram, pill, tooltip, unbroken
 
 
 def test_tooltip_is_a_described_button() -> None:
@@ -24,3 +24,9 @@ def test_pill_and_status_badges_are_plain_labels() -> None:
         assert html == f'<span class="badge badge--status badge--{tone}">geslaagd</span>'
     with pytest.raises(ValueError):
         badge("x", "verkocht-vol")
+
+
+def test_names_do_not_break_at_hyphens() -> None:
+    assert unbroken("1965 Jaguar E-Type") == '1965 Jaguar <span class="nobr">E-Type</span>'
+    assert unbroken("Rolls & Royce") == "Rolls &amp; Royce"
+    assert monogram("lancia") == '<span class="monogram" aria-hidden="true">L</span>'

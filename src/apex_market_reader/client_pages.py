@@ -22,16 +22,25 @@ from apex_market_reader.dashboard import (
     sell_through,
 )
 from apex_market_reader.enums import HoldingStatus, MileageUnit
-from apex_market_reader.formatting import format_date, format_number, format_pct, format_pct_change
+from apex_market_reader.formatting import (
+    format_date,
+    format_date_long,
+    format_number,
+    format_pct,
+    format_pct_change,
+)
 from apex_market_reader.layout import (
     Chrome,
     allocation_bars,
     badge,
     delta,
     kpi,
+    monogram,
     page,
     photo,
     pill,
+    tooltip,
+    unbroken,
     value_chart,
 )
 from apex_market_reader.models import HoldingAdvice
@@ -163,15 +172,17 @@ def recent_results(rows: Sequence[LotRow], n: int = 6) -> list[LotRow]:
 
 
 def _result_card(row: LotRow, slug: str | None, root: str) -> str:
+    """A compact, text-only card: auction results have no photos, so no image area and
+    the model name is shown once."""
     title = f"{row.make} {row.model}"
     year = f"{row.year} " if row.year else ""
     price = money(row.price_minor, row.currency)
     link = f"{root}lots/{slug}/" if slug else None
-    heading = f'<a href="{link}">{escape(year + title)}</a>' if link else escape(year + title)
+    name = unbroken(year + title)
+    heading = f'<a href="{link}">{name}</a>' if link else name
     where = ", ".join(p for p in (_venue(row.auction_house), format_date(row.sale_date)) if p)
     variant = f'<p class="kaart-variant">{escape(row.variant)}</p>' if row.variant else ""
-    return f"""<li class="kaart autokaart">
-{photo(None, f"{year}{title}", title, size="kaart")}
+    return f"""<li class="kaart autokaart autokaart--tekst">
 <div class="autokaart-tekst">
 <h3 class="autokaart-titel">{heading}</h3>{variant}
 <p class="autokaart-bedrag">{price}</p>
@@ -205,26 +216,56 @@ def _pill(m: Mover) -> str:
     )
 
 
-def _mover_row(m: Mover, media: Media) -> str:
+def _mover_row(m: Mover, period: str, media: Media) -> str:
+    """One compact row: a 40 px photo or make monogram, the name and one line of meta
+    (both truncated with an ellipsis, the full text in ``title``), the start date in the
+    shared tooltip, and the figures. The name is the link; it covers the whole row."""
     client, view = m.client, m.view
     image = view.primary_image
     src = media.url(client.slug, view.slug, image.file_path, "") if image is not None else None
-    start_label = "aankoop" if m.start_date == view.holding.acquisition_date else "waardering"
-    return f"""<li><a class="beweger" href="klanten/{client.slug}/{view.slug}/">
-{photo(src, "", view.title, size="beweger", decorative=True)}
-<span class="beweger-tekst"><span class="beweger-naam">{escape(_year_title(view))}</span>
-<span class="beweger-klant">{escape(client.display_name)}</span>
-<span class="beweger-van">van {_eur_amount(m.start)} \
-({start_label} {format_date(m.start_date)})</span></span>
+    thumb = (
+        f'<img class="beweger-duim" src="{escape(src)}" alt="" width="40" height="40" '
+        'loading="lazy" decoding="async">'
+        if src
+        else monogram(view.holding.make)
+    )
+    bought = m.start_date == view.holding.acquisition_date
+    when = (
+        f"{'Aankoop' if bought else 'Waardering'} van {format_date_long(m.start_date)}"
+        if m.start_date
+        else "Datum onbekend"
+    )
+    tip = tooltip(
+        when,
+        tip_id=f"van-{period}-{client.slug}-{view.slug}",
+        label="Datum van de beginwaarde",
+    )
+    name = _year_title(view)
+    href = f"klanten/{client.slug}/{view.slug}/"
+    return f"""<li class="beweger">
+{thumb}
+<span class="beweger-tekst"><a class="beweger-naam" href="{href}" \
+title="{escape(name)}">{unbroken(name)}</a>
+<span class="beweger-meta"><span class="beweger-meta-tekst">\
+van {_eur_amount(m.start)} \u00b7 {escape(client.display_name)}</span>{tip}</span></span>
 <span class="beweger-cijfers"><span class="beweger-waarde">{_eur_amount(m.end)}</span>
 {_pill(m)}<span class="beweger-euro">{aggregate(m.change_minor, signed=True)}</span></span>
-</a></li>"""
+</li>"""
 
 
-def _mover_column(kind: str, title: str, items: list[Mover], empty: str, media: Media) -> str:
+def _mover_column(
+    kind: str, title: str, items: list[Mover], rows: int, period: str, empty: str, media: Media
+) -> str:
+    """A column of ``rows`` rows: a shorter list is padded with a quiet empty row, so
+    Stijgers and Dalers have the same item count and the same height."""
     arrow = "\u25b2" if kind == "stijgers" else "\u25bc"
+    filler = (
+        '<li class="beweger beweger--leeg"><span>Geen andere '
+        f"{'stijger' if kind == 'stijgers' else 'daler'} in deze periode</span></li>"
+    )
     body = (
-        f'<ol class="bewegers-lijst">{"".join(_mover_row(m, media) for m in items)}</ol>'
+        f'<ol class="bewegers-lijst">{"".join(_mover_row(m, period, media) for m in items)}'
+        f"{filler * (rows - len(items))}</ol>"
         if items
         else f'<p class="bewegers-leeg">{empty}</p>'
     )
@@ -248,13 +289,15 @@ def _movers_panel(mv: Movers, label: str, media: Media) -> str:
         else "\u2014"
     )
     default = " periode-paneel--standaard" if mv.period == DEFAULT_PERIOD else ""
+    rows = max(len(mv.risers), len(mv.fallers))
+    no_rise, no_fall = "Geen stijgers in deze periode", "Geen dalers in deze periode"
     return f"""<div class="periode-paneel{default}" id="periode-{mv.period}" \
 data-periode="{mv.period}">
 <h2 class="visueel-verborgen">{label}</h2>
 <p class="bewegers-basis">{basis}</p>
 <div class="bewegers-kolommen">
-{_mover_column("stijgers", "Stijgers", mv.risers, "Geen stijgers in deze periode", media)}
-{_mover_column("dalers", "Dalers", mv.fallers, "Geen dalers in deze periode", media)}
+{_mover_column("stijgers", "Stijgers", mv.risers, rows, mv.period, no_rise, media)}
+{_mover_column("dalers", "Dalers", mv.fallers, rows, mv.period, no_fall, media)}
 </div>
 <dl class="bewegers-samenvatting">
 <div><dt>Gewaardeerd in deze periode</dt><dd>{nl.cars(mv.compared)}</dd></div>
@@ -451,7 +494,7 @@ def _holding_card(pf: Portfolio, view: HoldingView, media: Media) -> str:
 {_holding_photo(pf, view, media, "../../")}
 <div class="autokaart-tekst">
 <p class="autokaart-status">{_status_badge(view)}</p>
-<h3 class="autokaart-titel"><a href="{view.slug}/">{escape(view.title)}</a></h3>
+<h3 class="autokaart-titel"><a href="{view.slug}/">{unbroken(view.title)}</a></h3>
 <p class="kaart-variant">{escape(sub)}</p>
 <dl class="autokaart-cijfers">
 <div><dt>{value_label}</dt><dd class="autokaart-bedrag">{value}</dd></div>
@@ -815,7 +858,7 @@ def render_holding(
 <nav class="kruimels" aria-label="Kruimelpad"><ol><li><a href="../../">Klanten</a></li>
 <li><a href="../">{escape(pf.client.display_name)}</a></li>
 <li aria-current="page">{escape(_year_title(view))}</li></ol></nav>
-<h1 class="lot-titel">{year}{escape(view.title)}{variant}</h1>
+<h1 class="lot-titel">{year}{unbroken(view.title)}{variant}</h1>
 <p class="kop-meta">{_status_badge(view)} {_fictitious_badge(pf)}</p>
 </div></section>
 <section class="sectie sectie--compact" aria-label="Foto's en kerngegevens"><div class="wrap">

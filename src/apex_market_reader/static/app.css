@@ -95,16 +95,13 @@
   max-width: min(20rem, calc(100vw - 2rem)); padding: 0.6rem 0.8rem; border-radius: var(--radius);
   background: var(--kleur-tooltip); color: var(--kleur-tooltip-tekst); font-size: var(--klein);
   font-weight: 400; line-height: 1.4; text-align: left; white-space: normal;
-  box-shadow: 0 4px 14px rgb(0 0 0 / 0.18); visibility: hidden; opacity: 0;
-  transition: opacity 0.12s ease;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
+  display: none;  /* closed: takes no space (no page overflow); aria-describedby still reads it */
 }
 .tip--rechts .tip-tekst { right: 0; }
 .tip--links .tip-tekst { left: 0; }
-.tip:hover .tip-tekst, .tip:focus-within .tip-tekst, .tip[data-open] .tip-tekst {
-  visibility: visible; opacity: 1;
-}
-.tip[data-dicht] .tip-tekst { visibility: hidden; opacity: 0; }
-@media (prefers-reduced-motion: reduce) { .tip-tekst { transition: none; } }
+.tip:hover .tip-tekst, .tip:focus-within .tip-tekst, .tip[data-open] .tip-tekst { display: block; }
+.tip[data-dicht] .tip-tekst { display: none; }
 @media (max-width: 60em) {
   .topbalk-in {
     grid-template-columns: auto 1fr; grid-template-areas: "merk meta" "menu menu";
@@ -443,7 +440,8 @@ main:has(> .sectie--vlak:last-child) { background: var(--kleur-vlak); }  /* no t
 .bewegers[data-actief="aankoop"] #periode-aankoop { display: block; }
 
 .bewegers-kolommen { display: grid; gap: 1.25rem; }
-@media (min-width: 60em) { .bewegers-kolommen { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Side by side only where each column is wide enough for a full name on one line. */
+@media (min-width: 70em) { .bewegers-kolommen { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .bewegers-kolom {
   background: var(--kleur-wit); border: var(--kaart-rand); border-radius: var(--radius);
   padding: 1rem 1.25rem 0.5rem;
@@ -453,17 +451,39 @@ main:has(> .sectie--vlak:last-child) { background: var(--kleur-vlak); }  /* no t
 .bewegers-kolom--dalers .bewegers-kolomkop { color: var(--kleur-accent-2); }
 .bewegers-lijst { list-style: none; margin: 0; padding: 0; }
 .bewegers-lijst li + li { border-top: var(--kaart-rand); }
+/* One row: 40 px photo or monogram | name + one meta line | figures. The name is the
+   link and covers the whole row (::after); the tooltip sits above that layer. */
 .beweger {
-  display: grid; grid-template-columns: 6rem minmax(0, 1fr) auto; gap: 0.25rem 1rem;
-  align-items: center; padding: 0.85rem 0; color: var(--kleur-tekst); text-decoration: none;
+  position: relative; display: grid; grid-template-columns: 2.5rem minmax(0, 1fr) auto;
+  gap: 0.25rem 0.9rem; align-items: center; min-height: 5.25rem; padding: 0.6rem 0;
 }
 .beweger:hover .beweger-naam { text-decoration: underline; }
-.beweger:focus-visible { outline: 3px solid var(--kleur-focus); outline-offset: 2px; }
-.foto--beweger { width: 6rem; border-radius: 2px; }
-.foto--beweger .foto-silhouet { width: 80%; opacity: 0.4; }
+.beweger:focus-within { outline: 3px solid var(--kleur-focus); outline-offset: 2px; }
+.beweger--leeg { color: var(--kleur-tekst-zacht); font-size: var(--klein); font-style: italic; }
+.beweger--leeg > span { grid-column: 2 / -1; }
+.beweger-duim, .monogram { width: 2.5rem; height: 2.5rem; border-radius: 50%; flex: none; }
+.beweger-duim { object-fit: cover; }
+.monogram {
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--kleur-status-neutraal-vlak); color: var(--kleur-tekst-zacht);
+  font-family: var(--font-titel); font-size: 1.1rem; line-height: 1;
+}
 .beweger-tekst, .beweger-cijfers { display: flex; flex-direction: column; min-width: 0; }
-.beweger-naam { font-family: var(--font-titel); font-size: 1.1rem; line-height: 1.3; color: var(--kleur-accent); }
-.beweger-klant, .beweger-van { font-size: 1rem; color: var(--kleur-tekst-zacht); }
+.beweger-naam {
+  font-family: var(--font-titel); font-size: 1.1rem; line-height: 1.3; color: var(--kleur-accent);
+  text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  hyphens: manual;
+}
+.beweger-naam::after { content: ""; position: absolute; inset: 0; }
+.beweger-naam:focus-visible { outline: none; }
+.beweger-meta { display: flex; align-items: center; min-width: 0; font-size: 1rem; color: var(--kleur-tekst-zacht); }
+.beweger-meta-tekst { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.beweger-meta .money { display: inline; }
+.beweger-meta .money-orig { display: inline; margin-left: 0.25em; font-size: 1em; }
+.beweger-meta .money-orig[hidden] { display: none; }
+.beweger-meta .tip { position: relative; z-index: 1; }
+.beweger-meta .tip-knop { min-width: 2rem; min-height: 2rem; }
+.beweger-meta .info-icoon { width: 1.05rem; height: 1.05rem; }
 .beweger-cijfers { align-items: flex-end; text-align: right; gap: 0.2rem; }
 .beweger-waarde { font-family: var(--font-titel); font-size: 1.1rem; white-space: nowrap; }
 .beweger-euro { font-size: 1rem; font-weight: 600; white-space: nowrap; }
@@ -477,8 +497,7 @@ main:has(> .sectie--vlak:last-child) { background: var(--kleur-vlak); }  /* no t
 .bewegers-kolom--dalers .beweger-euro { color: var(--kleur-accent-2); }
 .bewegers-leeg { color: var(--kleur-tekst-zacht); padding: 0.75rem 0 1rem; margin: 0; }
 @media (max-width: 34em) {
-  .beweger { grid-template-columns: 4.5rem minmax(0, 1fr); }
-  .foto--beweger { width: 4.5rem; grid-row: span 2; align-self: start; }
+  .beweger { grid-template-columns: 2.5rem minmax(0, 1fr); }
   .beweger-cijfers {
     grid-column: 2; flex-direction: row; flex-wrap: wrap; align-items: center;
     justify-content: flex-start; text-align: left; gap: 0.25rem 0.6rem;
@@ -528,3 +547,10 @@ html[data-valuta-wacht] .money { visibility: hidden; }
 .money-main { white-space: nowrap; }
 .bedrag .money, td.bedrag .money { text-align: right; }
 .kpi-getal .money-orig, .getal .money-orig { margin-top: 0.15rem; }
+
+/* Names never break at their hyphen ("Mercedes-Benz", "E-Type"): layout.unbroken. */
+.nobr { white-space: nowrap; }
+/* Text-only result card (no photo): no image area, the name once. */
+.autokaart--tekst .autokaart-tekst { padding-top: 1.25rem; }
+/* A real photo in a card: a lower 16:9 slot with a capped height (no name inside). */
+.autokaart > .foto:not(.foto--leeg) { aspect-ratio: 16 / 9; max-height: 13rem; }
