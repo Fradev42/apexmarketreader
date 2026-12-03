@@ -246,6 +246,9 @@ class Portfolio:
     def history(self) -> list[tuple[dt.date, int]]:
         return value_history(self.holdings)
 
+    def held_trend(self) -> list[tuple[dt.date, int]]:
+        return held_value_trend(self.holdings)
+
     def by_marque(self) -> list[AllocationRow]:
         return allocation(self.held, lambda h: (h.holding.make, h.holding.make))
 
@@ -321,6 +324,18 @@ def value_history(holdings: Sequence[HoldingView]) -> list[tuple[dt.date, int]]:
                 total += known[-1].value.minor
         out.append((day, total))
     return out
+
+
+def held_value_trend(holdings: Sequence[HoldingView]) -> list[tuple[dt.date, int]]:
+    """Total value of the cars now in the collection, from the first date on which every
+    one of them had a valuation. The composition is fixed over that period, so the change
+    shows revaluation only, not purchases or sales. Cars that were never valued are left
+    out."""
+    held = [h for h in holdings if h.is_held and any(p.value is not None for p in h.history)]
+    if not held:
+        return []
+    start = max(min(p.date for p in h.history if p.value is not None) for h in held)
+    return [(day, total) for day, total in value_history(held) if day >= start]
 
 
 def era_of(h: HoldingView) -> tuple[str, str]:

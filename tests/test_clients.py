@@ -201,6 +201,17 @@ def test_build_refuses_real_client_data(session: Session, tmp_path: Path) -> Non
     assert "Fictieve voorbeeldklant" not in html
 
 
+def test_client_cards_show_the_value_trend(session: Session, tmp_path: Path) -> None:
+    import_clients(session, SAMPLE_CLIENTS)
+    html = (_build(session, tmp_path) / "klanten" / "index.html").read_text(encoding="utf-8")
+    cards = re.findall(r'<li class="kaart klantkaart">.*?</li>', html, re.S)
+    assert len(cards) == 2
+    for card in cards:  # every sample collection has a valuation history
+        assert "<dt>Waardeverloop</dt>" in card and '<span class="sparklijn">' in card
+    assert "+64,0\u202f% sinds" in html  # Klant B: three cars, valued together since 2021
+    assert 'class="voetnoot klanten-voetnoot"' in html
+
+
 def test_home_opens_with_risers_and_fallers(session: Session, tmp_path: Path) -> None:
     import_csv(session, SAMPLE_CSV, "Sample (fictitious)")
     load_rates(session, ECB_2025)

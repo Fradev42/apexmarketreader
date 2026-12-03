@@ -437,6 +437,40 @@ def _line_svg(
 </svg>"""
 
 
+def sparkline(points: Sequence[tuple[dt.date, int]]) -> str:
+    """A small inline line of a total value over time, with its change in percent since
+    the first point as text ("+31,4 % sinds 3 mrt. 2019"). The text carries the meaning;
+    the line is decorative. Empty with fewer than two points or a first value of zero."""
+    if len(points) < 2 or points[0][1] <= 0:
+        return ""
+    width, height, pad = 160, 40, 3
+    start, end = points[0][0], points[-1][0]
+    span = max((end - start).days, 1)
+    low = min(v for _, v in points)
+    high = max(v for _, v in points)
+    rng = (high - low) or 1
+
+    def xy(day: dt.date, value: int) -> tuple[float, float]:
+        x = pad + (day - start).days / span * (width - 2 * pad)
+        y = height - pad - (value - low) / rng * (height - 2 * pad)
+        return round(x, 1), round(y, 1)
+
+    coords = [xy(d, v) for d, v in points]
+    line = " ".join(f"{x},{y}" for x, y in coords)
+    last_x, last_y = coords[-1]
+    pct = (points[-1][1] - points[0][1]) / points[0][1] * 100
+    return (
+        '<span class="sparklijn">'
+        f'<svg viewBox="0 0 {width} {height}" width="{width}" height="{height}" '
+        'aria-hidden="true" focusable="false">'
+        f'<polyline points="{line}" fill="none" stroke="currentColor" stroke-width="2" '
+        'stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>'
+        f'<circle cx="{last_x}" cy="{last_y}" r="3" fill="currentColor"/></svg>'
+        f'<span class="sparklijn-tekst">{format_pct_change(pct)} sinds '
+        f'<time datetime="{start.isoformat()}">{format_date(start)}</time></span></span>'
+    )
+
+
 def value_chart(
     points: Sequence[tuple[dt.date, int]],
     *,

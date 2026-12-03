@@ -9,7 +9,7 @@ from apex_market_reader import nl
 from apex_market_reader.dashboard import lot_row
 from apex_market_reader.enums import HoldingStatus, ResultStatus
 from apex_market_reader.fx import FxTable
-from apex_market_reader.layout import delta, photo
+from apex_market_reader.layout import delta, photo, sparkline
 from apex_market_reader.models import Client, FxRate, Holding, HoldingValuation
 from apex_market_reader.portfolio import (
     PERIOD_3M,
@@ -18,6 +18,7 @@ from apex_market_reader.portfolio import (
     Portfolio,
     PrivateClientDataError,
     check_publishable,
+    held_value_trend,
     holding_comparables,
     holding_view,
     months_before,
@@ -134,6 +135,32 @@ def test_value_history_carries_forward_and_drops_sold_cars() -> None:
         (D(2023, 1, 1), 200_00),  # a's new value (150) + b carried forward
         (D(2024, 1, 1), 150_00),  # b sold: no longer counted
     ]
+
+
+def test_held_value_trend_starts_when_every_held_car_is_valued() -> None:
+    a = _holding("a", values=((D(2020, 1, 1), 100), (D(2022, 1, 1), 120), (D(2024, 1, 1), 130)))
+    b = _holding("b", values=((D(2021, 6, 1), 50), (D(2023, 1, 1), 60)))
+    never = _holding("never")  # never valued: left out
+    sold = _holding(
+        "sold", values=((D(2019, 1, 1), 500),), status=HoldingStatus.SOLD, sold=(D(2023, 6, 1), 1)
+    )
+    views = [holding_view(h, NO_FX) for h in (a, b, never, sold)]
+    assert held_value_trend(views) == [
+        (D(2021, 6, 1), 150_00),  # b's first valuation: from here both held cars count
+        (D(2022, 1, 1), 170_00),
+        (D(2023, 1, 1), 180_00),
+        (D(2024, 1, 1), 190_00),
+    ]
+    assert held_value_trend([holding_view(never, NO_FX)]) == []
+
+
+def test_sparkline_shows_the_change_as_text() -> None:
+    line = sparkline([(D(2021, 6, 1), 150_00), (D(2024, 1, 1), 190_00)])
+    assert '<svg viewBox="0 0 160 40"' in line and 'aria-hidden="true"' in line
+    assert '+26,7\u202f% sinds <time datetime="2021-06-01">1 jun. 2021</time>' in line
+    assert '<polyline points="3.0,37.0 157.0,3.0"' in line  # rises from bottom left
+    assert sparkline([(D(2021, 6, 1), 150_00)]) == ""  # one point: no line
+    assert sparkline([(D(2021, 6, 1), 0), (D(2022, 1, 1), 10)]) == ""  # no base
 
 
 # --------------------------------------------------------------------------- currency

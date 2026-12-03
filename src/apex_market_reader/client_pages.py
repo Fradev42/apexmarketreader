@@ -39,6 +39,7 @@ from apex_market_reader.layout import (
     page,
     photo,
     pill,
+    sparkline,
     tooltip,
     unbroken,
     value_chart,
@@ -443,6 +444,8 @@ def _client_card(pf: Portfolio) -> str:
     s = pf.summary()
     last = format_date(s.last_valuation) if s.last_valuation else "nog geen"
     change = delta(s.unrealised_minor if s.compared else None, s.unrealised_pct)
+    line = sparkline(pf.held_trend())
+    trend = f"<div><dt>Waardeverloop</dt><dd>{line}</dd></div>" if line else ""
     return f"""<li class="kaart klantkaart">
 <h2 class="klantkaart-titel"><a href="{pf.client.slug}/">{escape(pf.client.display_name)}</a></h2>
 <p class="kaart-sub">{escape(pf.client.region or "")} · {nl.cars(s.cars)}
@@ -452,7 +455,7 @@ def _client_card(pf: Portfolio) -> str:
 <dd class="klantkaart-waarde">{aggregate(s.total_value_minor)}</dd></div>
 <div><dt>Sinds aankoop</dt><dd>{change}</dd></div>
 <div><dt>Laatste waardering</dt><dd>{last}</dd></div>
-</dl>
+{trend}</dl>
 <p class="klantkaart-link"><a href="{pf.client.slug}/" aria-hidden="true" tabindex="-1">Open de
 collectie →</a></p>
 </li>"""
@@ -470,8 +473,11 @@ def render_clients(portfolios: Sequence[Portfolio], chrome: Chrome) -> str:
 laatste waardering door de adviseur, geen gegarandeerde marktwaarde.</p>
 </div></section>
 <section class="sectie sectie--compact"><div class="wrap">{cards}
-<p class="voetnoot">Sinds aankoop = laatste indicatieve waarde min aankoopprijs, voor de
-wagens die nog in de collectie zijn en waarvan beide bekend zijn.</p>
+<p class="voetnoot klanten-voetnoot">Sinds aankoop = laatste indicatieve waarde min
+aankoopprijs, voor de wagens die nog in de collectie zijn en waarvan beide bekend zijn.
+Waardeverloop = de totale indicatieve waarde van de wagens die nu in de collectie zijn,
+vanaf de datum waarop elk van die wagens gewaardeerd was; aankopen en verkopen tellen dus
+niet mee.</p>
 </div></section>"""
     return page("Klanten", body, root="../", active="klanten", chrome=chrome)
 

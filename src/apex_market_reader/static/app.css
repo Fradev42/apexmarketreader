@@ -302,6 +302,11 @@ main:has(> .sectie--vlak:last-child) { background: var(--kleur-vlak); }  /* no t
 .klantkaart-cijfers dd { margin: 0; font-weight: 600; }
 .klantkaart-waarde { font-family: var(--font-titel); font-weight: 400 !important; font-size: 1.5rem; color: var(--kleur-accent); }
 .klantkaart-link { margin: auto 0 0; font-weight: 600; color: var(--kleur-accent); }
+.klanten-voetnoot { margin-top: var(--ruimte-3); }
+/* Sparkline (layout.sparkline): a small decorative line, the change as text beside it. */
+.sparklijn { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.6rem; }
+.sparklijn svg { width: 7.5rem; height: 2rem; color: var(--kleur-accent); flex: none; }
+.sparklijn-tekst { font-weight: 600; white-space: nowrap; }
 
 /* ── Panels: chart + allocation ─────────────────────────── */
 .paneelraster { display: grid; gap: 1.25rem; }
