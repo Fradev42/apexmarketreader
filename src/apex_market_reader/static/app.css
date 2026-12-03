@@ -321,9 +321,6 @@ main:has(> .sectie--vlak:last-child) { background: var(--kleur-vlak); }  /* no t
 .advies-tag-label {
   font-weight: 700; color: var(--kleur-accent-2); text-transform: uppercase; letter-spacing: 0.08em;
 }
-.doorverwijs { display: grid; gap: 1rem 2rem; align-items: center; }
-@media (min-width: 48em) { .doorverwijs { grid-template-columns: 1fr auto; } }
-.doorverwijs p:last-child { margin: 0; }
 
 /* Client cards */
 .klantkaart { display: flex; flex-direction: column; position: relative; }

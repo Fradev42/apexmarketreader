@@ -402,10 +402,6 @@ def render_home(
     )
     cards = "".join(_result_card(r, market.slugs.get(r.id), "") for r in recent_results(rows))
     band = movers_band(portfolios, as_of or chrome.built_at.date(), media or Media())
-    clients_line = (
-        f"{len(portfolios)} {'collectie' if len(portfolios) == 1 else 'collecties'} "
-        "van voorbeeldklanten"
-    )
     body = f"""
 {band}
 <section class="sectie sectie--compact" aria-labelledby="kern-titel"><div class="wrap">
@@ -417,14 +413,7 @@ def render_home(
 <div class="sectiekop-rij"><h2 id="recent-titel">Recente resultaten</h2>
 <a class="meer" href="markt/">Alle resultaten in de markt</a></div>
 <ul class="kaartraster">{cards}</ul>
-</div></section>
-<section class="sectie" aria-labelledby="klanten-titel"><div class="wrap">
-<div class="kaart doorverwijs">
-<div><h2 id="klanten-titel">Klanten</h2>
-<p>Per collectie: indicatieve waarde, resultaat sinds aankoop, verdeling per merk en
-periode, en de open adviezen per wagen. {escape(clients_line)}.</p></div>
-<p><a class="knop" href="klanten/">Bekijk de collecties</a></p>
-</div></div></section>"""
+</div></section>"""
     return page(
         "Overzicht",
         body,

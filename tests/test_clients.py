@@ -230,10 +230,12 @@ def test_home_opens_with_risers_and_fallers(session: Session, tmp_path: Path) ->
     html = (site / "index.html").read_text(encoding="utf-8")
     assert "De markt en uw collectie" not in html and "uw collectie" not in html
     # Recent results: text-only cards, the model name once, no placeholder image.
-    recent = html[html.index('id="recent-titel"') : html.index('id="klanten-titel"')]
+    recent = html[html.index('id="recent-titel"') : html.index("</main>")]
     assert recent.count('class="kaart autokaart autokaart--tekst"') == 6
     assert "foto" not in recent
     assert "Naar de klanten" not in html
+    # No separate Klanten card: the menu leads there.
+    assert 'id="klanten-titel"' not in html and "Bekijk de collecties" not in html
     main = html[html.index("<main") :]
     assert main.index('<section class="bewegers"') < main.index('id="kern-titel"')
     assert '<h1 id="bewegers-titel">Stijgers &amp; dalers</h1>' in html
