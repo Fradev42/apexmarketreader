@@ -200,15 +200,29 @@ def test_market_dot_plot_and_table(session: Session, tmp_path: Path) -> None:
     site = _built_site(session, tmp_path)
     html = (site / "markt" / "index.html").read_text(encoding="utf-8")
     assert html.count('<li class="stiprij') == 25
-    # The axis fits the data (-50% to +100%): every sale is a real dot, no arrows.
-    assert html.count('<span class="stip-punt"') == 25
-    assert "stip-pijl" not in html
+    # The axis fits the sales that are not outliers (-50 % to +50 %); the one far-out sale
+    # (+96,7 %) is an arrow at the right edge with its value, not dropped.
+    assert html.count('<span class="stip-punt"') == 24
+    (edge,) = re.findall(
+        r'<span class="stip-buiten stip-buiten--boven" title="([^"]+)">([^<]+)<', html
+    )
+    assert edge == (
+        "+96,7\u202f% tegenover de lage schatting; buiten de schaal (+50,0\u202f%)",
+        "+96,7\u202f% \u25b6",
+    )
+    assert "stip-buiten--onder" not in html
     assert re.findall(r'class="stip-tick"[^>]*>([^<]+)<', html) == [
         "\u221250,0\u202f%",
+        "\u221225,0\u202f%",
         "0,0\u202f%",
+        "+25,0\u202f%",
         "+50,0\u202f%",
-        "+100,0\u202f%",
     ]
+    # Legend: one entry per marker shape, the same words as the groups.
+    legend = html[html.index('<ul class="stip-legenda"') :]
+    legend = legend[: legend.index("</ul>")]
+    for key in ("above", "within", "below", "onbekend", "buiten", "band"):
+        assert f"sleutel--{key}" in legend
     for category in ("below", "within", "above", "onbekend"):
         assert f'<li class="stiprij stiprij--{category}"' in html
     # Grouped, so the category is said in words: above, within, below, then no high estimate.
@@ -264,3 +278,30 @@ def test_chart_axis_fits_the_data(session: Session, tmp_path: Path) -> None:
     assert "stiprij--above" in html and "stiprij--below" in html
     assert "Niet getoond: 1 zonder lage schatting." in html  # the high-only estimate
     assert "Geen lage schatting vermeld, dus de prijs kan niet vergeleken worden" in html
+
+
+def test_market_kpis_share_one_structure(session: Session, tmp_path: Path) -> None:
+    site = _built_site(session, tmp_path)
+    html = (site / "markt" / "index.html").read_text(encoding="utf-8")
+    kpis = html[html.index('id="kerncijfers"') : html.index('<ol class="voetnoten">')]
+    tiles = re.findall(r'<div class="kaart tegel">(.*?)</div>', kpis, re.S)
+    assert len(tiles) == 4
+    for tile in tiles:  # label, value, one sub-line
+        assert tile.count("<h3>") == 1 and tile.count('class="getal"') == 1
+        assert tile.count('<p class="tegel-sub') == 1 and "Laagste" not in tile.split("tip")[0]
+    # The lowest sale (and the highest in its own currency) sit in the tile's tooltip.
+    assert 'aria-label="Hoogste en laagste verkoop" aria-describedby="hoogste-laagste"' in kpis
+    assert re.search(r'id="hoogste-laagste">Hoogste verkoop: <span class="money"', kpis)
+    assert 'Laagste verkoop: <span class="money"' in kpis
+
+
+def test_footnote_markers_link_both_ways(session: Session, tmp_path: Path) -> None:
+    site = _built_site(session, tmp_path)
+    html = (site / "markt" / "index.html").read_text(encoding="utf-8")
+    for note in ("vn-ratio", "vn-prijs", "vn-boven"):
+        # The first marker carries the id the note links back to.
+        assert f'<sup class="vn-ref"><a id="ref-{note}" href="#{note}"' in html
+        assert f'<a class="vn-terug" href="#ref-{note}" aria-label="Terug naar de tekst">' in html
+    # The second marker to the same note has no duplicate id.
+    assert html.count('id="ref-vn-prijs"') == 1
+    assert html.count('href="#vn-prijs"') == 2

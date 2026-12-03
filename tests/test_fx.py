@@ -26,7 +26,7 @@ from apex_market_reader.fx import (
 )
 from apex_market_reader.importer import import_csv
 from apex_market_reader.models import FxRate, Observation
-from apex_market_reader.site import VsAxis, coverage_line
+from apex_market_reader.site import VsAxis, coverage_line, inlier_range
 from tests.conftest import ROOT, SAMPLE_CSV
 
 ECB_2025 = ROOT / "data" / "fx" / "ecb-eurofxref-2025.csv"
@@ -112,6 +112,31 @@ def test_whole_euros_and_axis() -> None:
     assert (axis.low, axis.high, axis.ticks) == (-50, 100, [-50, 0, 50, 100])
     wide = VsAxis.fit([250.0])
     assert (wide.low, wide.high, wide.step) == (-100, 300, 100)
+
+
+# The fixture's price-vs-estimate values: one far-out sale (+96,7 %) among ordinary ones.
+FIXTURE_VS = [96.7, 31.6, 30.0, 25.5, 22.4, 23.3, 21.0, 21.0, 18.8, 14.5, 13.9, 12.9, 10.2]
+FIXTURE_VS += [9.4, 9.2, 8.7, 7.8, 5.8, 3.3, -3.6, -13.1, -18.3, -23.8, -33.3, 16.7]
+
+
+def test_outliers_do_not_set_the_axis() -> None:
+    # Q1 5,8 / Q3 21,0 / IQR 15,2: fences at -39,8 and 66,6 (3 x IQR).
+    assert inlier_range(FIXTURE_VS) == (-33.3, 31.6)
+    axis = VsAxis.fit(FIXTURE_VS)
+    assert (axis.low, axis.high, axis.ticks) == (-50, 50, [-50, -25, 0, 25, 50])
+    assert axis.outside(96.7) == 1 and axis.outside(-33.3) == 0 and axis.outside(-60) == -1
+    assert axis.x(96.7) == 100.0  # clamped to the edge, never dropped
+    # Without the outlier the domain is the same: one extreme sale changes nothing.
+    assert VsAxis.fit(FIXTURE_VS[1:]) == axis
+
+
+def test_axis_domain_edge_cases() -> None:
+    assert inlier_range([]) is None
+    assert inlier_range([5.0, 400.0, 7.0]) == (5.0, 400.0)  # under four values: no outliers
+    assert VsAxis.fit([]) == VsAxis(-25, 25, 25)  # always at least -25 % to +25 %
+    assert VsAxis.fit([1.0, 2.0, 3.0, 4.0, 5.0, 900.0]).high == 25  # 900 is far out
+    low = VsAxis.fit([-80.0, -5.0, 0.0, 5.0, 10.0])  # one far-out low sale
+    assert low.low == -25 and low.outside(-80.0) == -1
 
 
 @pytest.fixture

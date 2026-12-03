@@ -166,6 +166,19 @@ main:has(> .sectie--vlak:last-child) { background: var(--kleur-vlak); }  /* no t
 .voetnoot, .voetnoten { font-size: var(--klein); }
 .voetnoot code, .voetnoten code, .kaart code { font-size: 1em; }
 .voetnoten li { margin-bottom: 0.35rem; }
+/* Footnote markers and their back-links: one approach site-wide. A hit area of at least
+   24 x 24 px around the small digit, a focus ring; the note links back to the marker. */
+.vn-ref { font-size: 0.75em; line-height: 0; margin-left: 0.1em; }
+.vn-ref a, .vn-terug {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 24px; min-height: 24px; vertical-align: middle; border-radius: var(--radius);
+  font-weight: 600; color: var(--kleur-accent);
+}
+.vn-ref a:focus-visible, .vn-terug:focus-visible {
+  outline: 3px solid var(--kleur-focus); outline-offset: 1px;
+}
+.vn-terug { text-decoration: none; margin-left: 0.15rem; }
+:target { scroll-margin-top: 1.5rem; }
 .zacht { font-size: inherit; }
 .kaart-sub { color: var(--kleur-tekst-zacht); margin: 0.25rem 0 0; font-size: var(--klein); }
 .kaart-variant { color: var(--kleur-tekst-zacht); margin: 0 0 0.5rem; }
@@ -556,6 +569,11 @@ html[data-valuta-wacht] .money { visibility: hidden; }
 .money-main { white-space: nowrap; }
 .bedrag .money, td.bedrag .money { text-align: right; }
 .kpi-getal .money-orig, .getal .money-orig { margin-top: 0.15rem; }
+/* Market KPI tiles: label, value, one sub-line; the original amount is in the tooltip. */
+.tegel .getal .money-orig { display: none; }
+.tip-tekst .money, .tip-tekst .money-orig { display: inline; font-size: 1em; margin: 0; }
+.tip-tekst .money-orig { margin-left: 0.25em; }
+.tip-tekst .money-orig[hidden] { display: none; }
 
 /* Names never break at their hyphen ("Mercedes-Benz", "E-Type"): layout.unbroken. */
 .nobr { white-space: nowrap; }

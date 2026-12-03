@@ -126,17 +126,20 @@ def tooltip(
     label: str = "Meer uitleg",
     trigger: str = "",
     align: str = "rechts",
+    html: bool = False,
 ) -> str:
     """A small accessible tooltip: a button (the ⓘ icon, or ``trigger`` HTML) described by
     a ``role="tooltip"`` text. It shows on hover and on keyboard focus, a tap toggles it,
     Escape closes it. ``align`` ("rechts"/"links") is the edge the bubble lines up with.
-    ``label`` names an icon-only trigger for screen readers."""
+    ``label`` names an icon-only trigger for screen readers. ``html=True``: ``text`` is
+    already safe HTML (e.g. an amount from the money helper, so it converts too)."""
     name = "" if trigger else f' aria-label="{escape(label)}"'
     kind = " tip-knop--tekst" if trigger else ""
     return (
         f'<span class="tip tip--{align}"><button type="button" class="tip-knop{kind}"{name} '
         f'aria-describedby="{tip_id}">{trigger or INFO_ICON}</button>'
-        f'<span class="tip-tekst" role="tooltip" id="{tip_id}">{escape(text)}</span></span>'
+        f'<span class="tip-tekst" role="tooltip" id="{tip_id}">{text if html else escape(text)}'
+        "</span></span>"
     )
 
 

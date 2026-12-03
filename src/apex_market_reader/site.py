@@ -22,6 +22,7 @@ import math
 import os
 import re
 import shutil
+import statistics
 import xml.etree.ElementTree as ET
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -78,6 +79,7 @@ from apex_market_reader.layout import (
     badge,
     page,
     photo,
+    tooltip,
 )
 from apex_market_reader.lot_detail import (
     KNOWN,
@@ -275,8 +277,18 @@ def coverage_line(rows: Sequence[LotRow], updated: dt.datetime | None) -> str:
     return " · ".join(escape(p) for p in parts)
 
 
-def _sup(n: int, target: str) -> str:
-    return f'<sup><a href="#{target}" aria-label="voetnoot {n}">{n}</a></sup>'
+def _sup(n: int, target: str, *, first: bool = True) -> str:
+    """A footnote marker: a link to the note with a hit area of at least 24 px and a focus
+    ring. The note links back to the first marker that points to it (:func:`_back`)."""
+    ident = f' id="ref-{target}"' if first else ""
+    return f'<sup class="vn-ref"><a{ident} href="#{target}" aria-label="voetnoot {n}">{n}</a></sup>'
+
+
+def _back(target: str) -> str:
+    return (
+        f'<a class="vn-terug" href="#ref-{target}" aria-label="Terug naar de tekst">'
+        '<span aria-hidden="true">\u21a9</span></a>'
+    )
 
 
 def _kpis(rows: Sequence[LotRow]) -> str:
@@ -296,13 +308,16 @@ def _kpis(rows: Sequence[LotRow]) -> str:
     if ex.highest is not None and ex.lowest is not None:
         hi, lo = ex.highest, ex.lowest
         highest = money(hi.price_minor, hi.currency)
-        highest_sub = escape(hi.title)
-        lowest_sub = (
-            f'<span class="blok tegel-noot">Laagste: {money(lo.price_minor, lo.currency)}'
-            f", {escape(lo.title)}</span>"
+        lowest = tooltip(
+            f"Hoogste verkoop: {money(hi.price_minor, hi.currency)}, {escape(hi.title)}. "
+            f"Laagste verkoop: {money(lo.price_minor, lo.currency)}, {escape(lo.title)}.",
+            tip_id="hoogste-laagste",
+            label="Hoogste en laagste verkoop",
+            html=True,
         )
+        highest_sub = f'<span class="tegel-sub-tekst">{escape(hi.title)}</span>{lowest}'
     else:
-        highest, highest_sub, lowest_sub = _missing("Geen verkoop met een waarde in euro"), "", ""
+        highest, highest_sub = _missing("Geen verkoop met een waarde in euro"), ""
 
     fx_note = (
         f"{escape(disclosure())} De koersen staan op de pagina "
@@ -324,9 +339,9 @@ def _kpis(rows: Sequence[LotRow]) -> str:
   <div class="kaart tegel"><h3>Totale verkopen{_sup(2, "vn-prijs")}</h3>
     <p class="getal">{total}</p>
     <p class="tegel-sub">{total_sub}</p></div>
-  <div class="kaart tegel"><h3>Hoogste verkoop{_sup(2, "vn-prijs")}</h3>
+  <div class="kaart tegel"><h3>Hoogste verkoop{_sup(2, "vn-prijs", first=False)}</h3>
     <p class="getal">{highest}</p>
-    <p class="tegel-sub">{highest_sub}{lowest_sub}</p></div>
+    <p class="tegel-sub tegel-sub--tip">{highest_sub}</p></div>
   <div class="kaart tegel"><h3>Boven schatting{_sup(3, "vn-boven")}</h3>
     <p class="getal">{format_pct(above.share)}</p>
     <p class="tegel-sub">{above.above} van {above.compared} verkochte lots</p></div>
@@ -334,12 +349,12 @@ def _kpis(rows: Sequence[LotRow]) -> str:
 <ol class="voetnoten">
   <li id="vn-ratio">Verkoopratio = (verkocht + verkocht na de veiling) ÷ aangeboden
   lots. Ingetrokken lots werden niet aangeboden en tellen niet mee; lots met een onbekend
-  resultaat tellen als aangeboden maar niet verkocht.</li>
+  resultaat tellen als aangeboden maar niet verkocht. {_back("vn-ratio")}</li>
   <li id="vn-prijs">{fx_note} Prijzen zoals elk veilinghuis ze meldt: sommige met opgeld,
-  andere als hamerprijs.</li>
+  andere als hamerprijs. {_back("vn-prijs")}</li>
   <li id="vn-boven">Boven = verkoopprijs boven de hoge schatting, in de munt van de
   schatting. Geteld over verkochte lots waarvan de positie ten opzichte van de schatting
-  bekend is.</li>
+  bekend is. {_back("vn-boven")}</li>
 </ol>
 </div></section>"""
 
@@ -359,13 +374,33 @@ _VS_GROUPS: tuple[tuple[str | None, str], ...] = (
     (BELOW, "Onder de lage schatting"),
     (None, "Geen hoge schatting vermeld"),
 )
-VS_MIN_SPAN = (-50, 100)  # the axis always covers at least -50 % to +100 %
+VS_MIN_SPAN = (-25, 25)  # the axis always covers at least -25 % to +25 %
+VS_STEP = 25  # the axis ends on multiples of this
+# Tukey's "far out" fences: an outlier lies more than 3 x IQR beyond the quartiles. (The
+# usual 1.5 x IQR flags ordinary sales in a skewed sample of a few dozen lots.)
+VS_FENCE = 3.0
+
+
+def inlier_range(pcts: Sequence[float]) -> tuple[float, float] | None:
+    """The lowest and highest value that is not an outlier, by Tukey's fences: outside
+    Q1 - 3 x IQR .. Q3 + 3 x IQR (:data:`VS_FENCE`; quartiles: ``statistics.quantiles``,
+    inclusive method). With fewer than four values no value is an outlier. None without values."""
+    if not pcts:
+        return None
+    if len(pcts) < 4:
+        return min(pcts), max(pcts)
+    q1, _, q3 = statistics.quantiles(pcts, n=4, method="inclusive")
+    lo_fence, hi_fence = q1 - VS_FENCE * (q3 - q1), q3 + VS_FENCE * (q3 - q1)
+    inliers = [p for p in pcts if lo_fence <= p <= hi_fence]
+    return min(inliers), max(inliers)
 
 
 @dataclass(frozen=True)
 class VsAxis:
-    """The dot plot's shared axis: always at least -50 % to +100 %, widened in steps of
-    50 so every sale is drawn as a real point; at most a handful of ticks."""
+    """The dot plot's shared axis. Its domain is fitted to the values that are not
+    outliers (:func:`inlier_range`), rounded out to multiples of 25 and at least -25 % to
+    +25 %, so one extreme sale does not squeeze all others together. A sale outside the
+    domain is still drawn: as an arrow at the edge with its value (:meth:`outside`)."""
 
     low: int
     high: int
@@ -373,9 +408,10 @@ class VsAxis:
 
     @classmethod
     def fit(cls, pcts: Sequence[float]) -> "VsAxis":
-        low = min([VS_MIN_SPAN[0], *(math.floor(p / 50) * 50 for p in pcts)])
-        high = max([VS_MIN_SPAN[1], *(math.ceil(p / 50) * 50 for p in pcts)])
-        step = 50
+        span = inlier_range(pcts) or (0.0, 0.0)
+        low = min(VS_MIN_SPAN[0], math.floor(span[0] / VS_STEP) * VS_STEP)
+        high = max(VS_MIN_SPAN[1], math.ceil(span[1] / VS_STEP) * VS_STEP)
+        step = VS_STEP
         while (high - low) / step > 4:
             step *= 2
         low = math.floor(low / step) * step
@@ -385,6 +421,10 @@ class VsAxis:
     @property
     def ticks(self) -> list[int]:
         return list(range(self.low, self.high + 1, self.step))
+
+    def outside(self, pct: float) -> int:
+        """-1 below the domain, 1 above it, 0 inside."""
+        return -1 if pct < self.low else 1 if pct > self.high else 0
 
     def x(self, pct: float) -> float:
         """Position in percent of the plot width (clamped to the axis)."""
@@ -418,7 +458,20 @@ def _estimate_template(r: LotRow) -> tuple[str, list[tuple[int | None, str | Non
 
 def _vs_row(r: LotRow, vs: VsEstimate, axis: VsAxis) -> str:
     pct = vs.vs_low_pct or 0
-    mark = f'<span class="stip-punt" style="left:{axis.x(pct):.2f}%"></span>'
+    side = axis.outside(pct)
+    if side:  # beyond the axis: an arrow at the edge with the value, never dropped
+        edge = axis.high if side > 0 else axis.low
+        where = "boven" if side > 0 else "onder"
+        arrow = "\u25b6" if side > 0 else "\u25c0"
+        label = format_pct_change(pct)
+        text = f"{label} {arrow}" if side > 0 else f"{arrow} {label}"
+        mark = (
+            f'<span class="stip-buiten stip-buiten--{where}" title="{escape(label)} tegenover '
+            f'de lage schatting; buiten de schaal ({escape(format_pct_change(edge))})">'
+            f"{text}</span>"
+        )
+    else:
+        mark = f'<span class="stip-punt" style="left:{axis.x(pct):.2f}%"></span>'
     band = ""
     if vs.band_high_pct is not None:
         band = (
@@ -488,9 +541,14 @@ def _vs_chart(rows: Sequence[LotRow]) -> str:
         '<ul class="stip-legenda" aria-label="Legende">'
         '<li><span class="sleutel sleutel--above" aria-hidden="true"></span>Boven de hoge '
         "schatting</li>"
-        '<li><span class="sleutel sleutel--within" aria-hidden="true"></span>Binnen</li>'
+        '<li><span class="sleutel sleutel--within" aria-hidden="true"></span>Binnen de '
+        "schatting</li>"
         '<li><span class="sleutel sleutel--below" aria-hidden="true"></span>Onder de lage '
         "schatting</li>"
+        '<li><span class="sleutel sleutel--onbekend" aria-hidden="true"></span>Geen hoge '
+        "schatting</li>"
+        '<li><span class="sleutel sleutel--buiten" aria-hidden="true">\u25b6</span>Buiten de '
+        "schaal</li>"
         '<li><span class="sleutel sleutel--band" aria-hidden="true"></span>Schatting'
         "</li></ul>"
     )
@@ -508,8 +566,8 @@ def _vs_chart(rows: Sequence[LotRow]) -> str:
 <figure class="kaart grafiek grafiek--stippen">
 <figcaption><h3>Verkoopprijs tegenover schatting</h3>
 <p class="zacht">Elke stip is een verkoop, geplaatst naar het verschil tussen de prijs en de
-lage schatting (0%). De grijze balk is de schatting, van laag tot hoog, in de munt van het
-lot zelf.</p>{legend}</figcaption>
+lage schatting (0\u202f%). De grijze balk is de schatting, van laag tot hoog, in de munt van het
+lot zelf. Een uitschieter staat als pijl aan de rand, met zijn waarde.</p>{legend}</figcaption>
 {body}{note}
 </figure>"""
 

@@ -10,11 +10,18 @@
 /* Tile rows fill the content width: auto-fit collapses unused tracks, so two tiles are two
    halves and four are four quarters (never two tiles in a three- or four-column grid). */
 .tegels{display:grid;gap:1rem;grid-template-columns:1fr}
-@media (min-width:36em){.tegels{grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr))}}
+@media (min-width:36em){.tegels{grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr))}}
 .tegels--kwaliteit{margin-bottom:2rem}
 .tegel{padding:1.25rem 1.4rem;min-width:0}
+/* Label, value and sub-line line up across a row of tiles, even when a label wraps. */
+@supports (grid-template-rows:subgrid){
+  .tegels>.tegel{display:grid;grid-row:span 3;grid-template-rows:subgrid;row-gap:0;
+    align-content:start}
+  .tegels>.tegel>h3{align-self:end}
+}
 .tegel h3{font-size:1.1rem;margin-bottom:.4rem}
-.tegel sup{font-size:max(.9rem,16px);margin-left:.2em}
+.tegel-sub--tip{display:flex;align-items:center;gap:.1rem;min-width:0}
+.tegel-sub-tekst{min-width:0}
 .munt{font-size:.6em;letter-spacing:.04em}
 .getal{font-family:var(--font-titel);font-size:clamp(1.6rem,2.2vw,2rem);line-height:1.15;
   color:var(--kleur-accent);margin:0 0 .35rem;white-space:nowrap}
@@ -45,10 +52,22 @@
 .stapel-deel--ingetrokken,.sleutel--ingetrokken{background:var(--kleur-lijn-sterk)}
 .stapel-deel--onbekend,.sleutel--onbekend{background:var(--kleur-wit);
   outline:2px dashed var(--kleur-lijn-sterk);outline-offset:-2px}
-.sleutel--above,.sleutel--within,.sleutel--below{border-radius:50%;width:.8rem;height:.8rem}
-.sleutel--above{background:var(--kleur-accent)}
-.sleutel--within{background:var(--kleur-tekst-zacht)}
-.sleutel--below{background:var(--kleur-accent-2)}
+/* Price vs estimate: four shapes, so the categories read without colour too.
+   Boven = filled green circle, Binnen = hollow light-grey circle, Onder = filled bordeaux
+   diamond, Geen hoge schatting = hollow grey square. Legend, group keys and points share
+   them. */
+.sleutel--above,.sleutel--within,.sleutel--below,.sleutel--onbekend,.stip-sleutel{
+  width:12px;height:12px;flex:none;box-sizing:border-box}
+.sleutel--above,.stipgroep--above .stip-sleutel,.stiprij--above .stip-punt{
+  border-radius:50%;background:var(--kleur-accent)}
+.sleutel--within,.stipgroep--within .stip-sleutel,.stiprij--within .stip-punt{
+  border-radius:50%;background:var(--kleur-wit);border:2px solid var(--kleur-lijn-sterk)}
+.sleutel--below,.stipgroep--below .stip-sleutel,.stiprij--below .stip-punt{
+  border-radius:1px;background:var(--kleur-accent-2);transform:rotate(45deg) scale(.85)}
+.sleutel--onbekend,.stipgroep--onbekend .stip-sleutel,.stiprij--onbekend .stip-punt{
+  border-radius:0;background:var(--kleur-wit);border:2px solid var(--kleur-tekst-zacht)}
+.sleutel--buiten{width:auto;height:auto;background:none;font-size:.8rem;line-height:1;
+  color:var(--kleur-tekst)}
 .sleutel--band{background:var(--kleur-lijn);height:.6rem;width:1.4rem;border-radius:0;
   box-shadow:inset 0 0 0 1px var(--kleur-lijn-sterk)}
 .grafiek{margin:0}
@@ -159,11 +178,6 @@
 .stipgroep-kop{display:flex;align-items:center;gap:.5rem;margin:.75rem 0 .25rem;
   font-family:var(--font-tekst);font-size:1rem;font-weight:650;color:var(--kleur-tekst)}
 .stipgroep-kop .zacht{font-weight:400}
-.stip-sleutel{width:.8rem;height:.8rem;border-radius:50%;background:var(--kleur-tekst-zacht)}
-.stipgroep--above .stip-sleutel{background:var(--kleur-accent)}
-.stipgroep--below .stip-sleutel{background:var(--kleur-accent-2)}
-.stipgroep--onbekend .stip-sleutel{background:var(--kleur-wit);
-  border:2px solid var(--kleur-tekst-zacht)}
 .stiprij{height:26px}
 .stip-naam{font-size:max(.9rem,16px);line-height:26px;overflow:hidden;text-overflow:ellipsis;
   white-space:nowrap}
@@ -175,11 +189,15 @@
 .stip-band{position:absolute;top:7px;height:12px;background:var(--kleur-lijn);
   box-shadow:inset 0 0 0 1px var(--kleur-lijn-sterk)}
 .stip-punt{position:absolute;top:50%;z-index:1;width:12px;height:12px;margin:-6px 0 0 -6px;
-  border-radius:50%;background:var(--kleur-tekst-zacht);box-shadow:0 0 0 2px var(--kleur-wit)}
-.stiprij--below .stip-punt{background:var(--kleur-accent-2)}
-.stiprij--above .stip-punt{background:var(--kleur-accent)}
-.stiprij--onbekend .stip-punt{background:var(--kleur-wit);
-  box-shadow:0 0 0 2px var(--kleur-tekst-zacht)}
+  box-sizing:border-box;box-shadow:0 0 0 2px var(--kleur-wit)}
+/* A sale beyond the axis: an arrow at the edge with its value (site.VsAxis.outside). */
+.stip-buiten{position:absolute;top:50%;z-index:2;transform:translateY(-50%);padding:0 .3rem;
+  font-size:.85rem;font-weight:650;line-height:1.4;white-space:nowrap;
+  background:var(--kleur-wit);border:1px solid currentColor;border-radius:var(--radius)}
+.stip-buiten--boven{right:0}
+.stip-buiten--onder{left:0}
+.stiprij--above .stip-buiten{color:var(--kleur-accent)}
+.stiprij--below .stip-buiten{color:var(--kleur-accent-2)}
 .stip-waarde{font-size:max(.9rem,16px);font-weight:650;text-align:right;white-space:nowrap}
 .stiprij--below .stip-waarde{color:var(--kleur-accent-2)}
 .stiprij--within .stip-waarde,.stiprij--onbekend .stip-waarde{color:var(--kleur-tekst-zacht)}
