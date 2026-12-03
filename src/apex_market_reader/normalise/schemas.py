@@ -109,6 +109,8 @@ class NormalisedRecord(BaseModel):
     estimate_high_minor: int | None = Field(default=None, ge=0)
     result_status: ResultStatus = ResultStatus.UNKNOWN
     result_price_minor: int | None = Field(default=None, ge=0)
+    # "bid to": not sold, and result_price is the highest bid rather than a sale price.
+    result_is_high_bid: bool = False
     price_includes_premium: TriState = TriState.UNKNOWN
     buyers_premium_rate: Decimal | None = None
 
@@ -203,6 +205,7 @@ class NormalisedRecord(BaseModel):
                 put(field, lambda raw_name=raw_name: p.parse_money(col(raw_name), currency))
 
         put("result_status", lambda: p.parse_result_status(col("result_status")))
+        out["result_is_high_bid"] = p.is_high_bid(col("result_status"))
         put(
             "price_includes_premium",
             lambda: p.parse_tristate(col("price_includes_premium"), "price_includes_premium"),
@@ -238,7 +241,11 @@ class NormalisedRecord(BaseModel):
             and self.estimate_low_minor > self.estimate_high_minor
         ):
             errors.append("estimate_low is higher than estimate_high")
-        if self.result_price_minor is not None and self.result_status not in _PRICED_STATUSES:
+        if (
+            self.result_price_minor is not None
+            and self.result_status not in _PRICED_STATUSES
+            and not self.result_is_high_bid
+        ):
             errors.append(f"result_price given for a lot with status {self.result_status.value}")
         if self.record_type is RecordType.AUCTION_LOT and self.auction_house is None:
             errors.append("auction_house is required for an auction_lot")

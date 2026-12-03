@@ -18,7 +18,7 @@ import datetime as dt
 import hashlib
 import io
 import json
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -40,12 +40,13 @@ from apex_market_reader.normalise.schemas import (
     CSV_COLUMNS,
     REQUIRED_COLUMNS,
     NormalisationError,
+    NormalisedRecord,
     normalise_row,
 )
 
 # Written to raw_documents.parser_version_applied; bump when normalisation changes so
 # documents parsed by an older version can be found and re-run.
-PARSER_VERSION = "csv-1"
+PARSER_VERSION = "csv-2"
 CSV_CONTENT_TYPE = "text/csv"
 
 
@@ -160,11 +161,12 @@ def observation_values(data: dict[str, Any]) -> dict[str, Any]:
 
     The CSV states whether the price includes the premium as yes/no/unknown; that becomes
     ``buyer_premium_included`` (true/false/NULL) and, for auction lots, the price type.
-    Listings carry an asking price. The channel of a listing (dealer or private) is not
-    in the CSV, so it stays NULL.
+    Listings carry an asking price; a "bid to" lot its highest bid. The channel of a
+    listing (dealer or private) is not in the CSV, so it stays NULL.
     """
     values = {_RENAMED.get(k, k): v for k, v in data.items()}
     premium = values.pop("price_includes_premium")
+    high_bid = values.pop("result_is_high_bid")
     values["buyer_premium_included"] = (
         None if premium is TriState.UNKNOWN else (premium is TriState.YES)
     )
@@ -176,6 +178,8 @@ def observation_values(data: dict[str, Any]) -> dict[str, Any]:
             price_type = PriceType.ASKING
         elif record_type is RecordType.PRIVATE_SALE:
             price_type = PriceType.PRIVATE_REPORTED
+        elif high_bid:
+            price_type = PriceType.HIGH_BID
         elif values["buyer_premium_included"] is not None:
             price_type = (
                 PriceType.HAMMER_INCL_PREMIUM
@@ -197,16 +201,35 @@ def _find_observation(session: Session, raw: RawDocument, lot_id: str | None) ->
     return found
 
 
-def _normalise_raw(session: Session, raw: RawDocument) -> tuple[bool, str | None]:
-    """(Re)build the observation for ``raw``. Returns (created, error)."""
+# Turns a stored raw document into a validated record. Source adapters supply their own
+# (parse + normalise, see sources/base.py); the default reads a stored CSV row.
+RecordBuilder = Callable[[RawDocument], NormalisedRecord]
+
+
+def csv_record(raw: RawDocument) -> NormalisedRecord:
+    """The normalised record of a stored CSV row. Raises :class:`NormalisationError`."""
+    content = raw.content or {}
+    if "__malformed__" in content:
+        raise NormalisationError("wrong number of columns for the header")
+    return normalise_row(content)
+
+
+def normalise_raw(
+    session: Session,
+    raw: RawDocument,
+    to_record: RecordBuilder = csv_record,
+    parser_version: str = PARSER_VERSION,
+) -> tuple[bool, str | None]:
+    """(Re)build the observation for ``raw``. Returns (created, error).
+
+    The upsert every source goes through: keyed on the raw document and, when the source
+    gives one, on (source, lot_or_listing_id), so running it again creates no duplicates.
+    """
     now = dt.datetime.now(dt.UTC)
     raw.normalised_at = now
-    raw.parser_version_applied = PARSER_VERSION
+    raw.parser_version_applied = parser_version
     try:
-        content = raw.content or {}
-        if "__malformed__" in content:
-            raise NormalisationError("wrong number of columns for the header")
-        normalised = normalise_row(content)
+        normalised = to_record(raw)
     except NormalisationError as exc:
         raw.normalisation_status = NormalisationStatus.FAILED
         raw.normalisation_error = str(exc)
@@ -298,7 +321,7 @@ def import_csv(
 
         savepoint = session.begin_nested()
         try:
-            _, error = _normalise_raw(session, raw)
+            _, error = normalise_raw(session, raw)
             session.flush()
         except Exception as exc:  # database-level rejection: keep raw, report the row
             savepoint.rollback()
@@ -317,8 +340,13 @@ def import_csv(
     return summary
 
 
-def renormalise(session: Session, source_name: str) -> RenormaliseSummary:
-    """Rebuild observations from every raw document of a source.
+def renormalise(
+    session: Session,
+    source_name: str,
+    to_record: RecordBuilder = csv_record,
+    parser_version: str = PARSER_VERSION,
+) -> RenormaliseSummary:
+    """Rebuild observations from every raw document of a source, without fetching.
 
     Raw content is only read. A record that now fails validation keeps its previous
     normalised version (if any) and is reported, so nothing is lost.
@@ -337,7 +365,7 @@ def renormalise(session: Session, source_name: str) -> RenormaliseSummary:
         summary.processed += 1
         savepoint = session.begin_nested()
         try:
-            created, error = _normalise_raw(session, raw)
+            created, error = normalise_raw(session, raw, to_record, parser_version)
             session.flush()
         except Exception as exc:
             savepoint.rollback()

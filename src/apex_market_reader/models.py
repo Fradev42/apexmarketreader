@@ -4,6 +4,7 @@
 * ``raw_documents``          - every incoming document exactly as received (a CSV row, an API
                                response, a page), deduplicated by content hash. Never
                                modified by normalisation, so parsing can be re-run.
+* ``ingest_runs``            - one row per ``apex-mr ingest`` run: counts and errors.
 * ``observations``           - one sighting of a car on the market: an auction lot, a
                                listing or a private sale, as the source reported it. Unsold
                                and withdrawn ones are kept.
@@ -56,6 +57,7 @@ from apex_market_reader.enums import (
     AttributeMethod,
     Channel,
     HoldingStatus,
+    IngestRunStatus,
     MileageQualifier,
     MileageUnit,
     NormalisationStatus,
@@ -146,6 +148,8 @@ class RawDocument(Base):
             "http_status IS NULL OR http_status BETWEEN 100 AND 599", name="http_status_range"
         ),
         Index("ix_raw_documents_source_id", "source_id"),
+        # Fetched documents are looked up by URL so a re-run does not fetch them again.
+        Index("ix_raw_documents_source_id_url", "source_id", "url"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -175,6 +179,55 @@ class RawDocument(Base):
 
     source: Mapped[Source] = relationship(back_populates="raw_documents")
     observation: Mapped["Observation | None"] = relationship(back_populates="raw_document")
+
+
+class IngestRun(Base):
+    """One ``apex-mr ingest`` run of a source adapter (see ``sources/``).
+
+    Dry runs are rolled back, so they leave no row. ``errors`` holds per-item failures
+    as ``[{"item": ..., "reason": ...}]`` (capped); ``error`` the reason a run stopped.
+    """
+
+    __tablename__ = "ingest_runs"
+    __table_args__ = (
+        CheckConstraint(
+            "finished_at IS NULL OR finished_at >= started_at", name="finished_after_start"
+        ),
+        CheckConstraint(
+            "items_discovered >= 0 AND http_requests >= 0 AND cache_hits >= 0"
+            " AND documents_stored >= 0 AND duplicates >= 0 AND observations_created >= 0"
+            " AND observations_updated >= 0 AND items_failed >= 0",
+            name="counts_non_negative",
+        ),
+        CheckConstraint("item_limit IS NULL OR item_limit > 0", name="item_limit_positive"),
+        Index("ix_ingest_runs_source_id", "source_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id", ondelete="RESTRICT"))
+    adapter: Mapped[str] = mapped_column(String(40))  # the CLI name, e.g. "csv"
+    started_at: Mapped[dt.datetime] = _now_col()
+    finished_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[IngestRunStatus] = mapped_column(
+        text_enum(IngestRunStatus, "status"),
+        default=IngestRunStatus.RUNNING,
+        server_default=IngestRunStatus.RUNNING.value,
+    )
+    item_limit: Mapped[int | None] = mapped_column(Integer)
+    items_discovered: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    http_requests: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    cache_hits: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    documents_stored: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    duplicates: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    observations_created: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    observations_updated: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    items_failed: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    errors: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
+    error: Mapped[str | None] = mapped_column(Text)
+
+    source: Mapped[Source] = relationship()
 
 
 # --------------------------------------------------------------------------- taxonomy & cars

@@ -185,7 +185,9 @@ def parse_mileage_qualifier(value: str | None) -> MileageQualifier | None:
     if is_blank(value):
         return None
     assert value is not None
-    qualifier = _QUALIFIER_WORDS.get(value.strip().casefold())
+    qualifier = _QUALIFIER_WORDS.get(
+        collapse_ws(value).casefold().replace("believed genuine", "believed")
+    )
     if qualifier is None:
         raise ValueError(f"unknown mileage qualifier {value!r}")
     return qualifier
@@ -209,7 +211,8 @@ def parse_mileage(
         return Mileage(None, column_unit, column_qualifier or MileageQualifier.UNKNOWN)
     assert value is not None
 
-    text = collapse_ws(value).casefold()
+    # "believed genuine" is a common way to write "believed".
+    text = collapse_ws(value).casefold().replace("believed genuine", "believed")
     words = re.findall(r"[a-z]+", text)
     text_units = {_UNIT_WORDS[w] for w in words if w in _UNIT_WORDS}
     text_qualifiers = {_QUALIFIER_WORDS[w] for w in words if w in _QUALIFIER_WORDS}
@@ -263,7 +266,17 @@ _STATUS_WORDS: dict[str, ResultStatus] = {
     "sold after auction": ResultStatus.SOLD_AFTER_SALE,
     "post-sale": ResultStatus.SOLD_AFTER_SALE,
     "post sale": ResultStatus.SOLD_AFTER_SALE,
+    # Not sold; the price given is the highest bid, not a sale price (see is_high_bid).
+    "bid to": ResultStatus.NOT_SOLD,
+    "high bid": ResultStatus.NOT_SOLD,
+    "highest bid": ResultStatus.NOT_SOLD,
 }
+_HIGH_BID_WORDS = frozenset({"bid to", "high bid", "highest bid"})
+
+
+def is_high_bid(value: str | None) -> bool:
+    """True for "bid to" and its synonyms: the lot did not sell, the price is the high bid."""
+    return not is_blank(value) and collapse_ws(value or "").casefold() in _HIGH_BID_WORDS
 
 
 def parse_result_status(value: str | None) -> ResultStatus:

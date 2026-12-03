@@ -66,8 +66,25 @@ What was received, unchanged. This was `raw_records`.
 | `content_hash` | SHA-256 in lowercase hex. **Unique across all sources**, so the same evidence is stored once. |
 | `record_type` | `auction_lot`, `listing` or `private_sale`, as a hint before parsing. |
 | `origin` | For example `file.csv:row 12`. |
-| `parser_version_applied` | Version of the parser that last ran on the document. The CSV importer writes `csv-1`. |
+| `parser_version_applied` | Version of the parser that last ran on the document. The CSV importer writes `csv-2` (`csv-1` before "bid to" was accepted). |
 | `normalisation_status`, `normalisation_error`, `normalised_at` | Outcome of the last parse. |
+
+Fetched documents are indexed on `(source_id, url)` (migration 0005), so a re-run of an
+ingest finds a page it already has without fetching it again.
+
+### `ingest_runs`
+
+One row per `apex-mr ingest` run (migration 0005); see [sources.md](sources.md).
+
+| Column | Notes |
+|---|---|
+| `source_id`, `adapter` | The source written to, and the adapter's CLI name (`csv`, ...). |
+| `started_at`, `finished_at`, `status` | `running`, `ok`, `partial` (some items failed) or `failed` (stopped early, e.g. robots.txt disallowed). |
+| `item_limit` | `--limit`, if given. |
+| `items_discovered`, `http_requests`, `cache_hits`, `documents_stored`, `duplicates`, `observations_created`, `observations_updated`, `items_failed` | Counts, all `>= 0`. |
+| `errors` (JSONB), `error` | Per-item failures `[{"item", "reason"}]` (first 100), and why the run stopped. |
+
+Dry runs (`--dry-run`) are rolled back and leave no row.
 
 ### `taxonomy_nodes`
 

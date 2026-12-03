@@ -10,3 +10,4 @@ build/
 site/
 reports/
 node_modules/
+data/http-cache/

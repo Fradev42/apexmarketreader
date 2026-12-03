@@ -58,7 +58,7 @@ uv run apex-mr import-csv path/to/file.csv --source "Source name" [--source-type
 |---|---|---|
 | `mileage` | number, optionally with a unit and qualifier | For example `89,500 km`, `61,200 miles believed`, `believed 12,400 miles`, `74'000 km warranted`, `TMU`, `unknown`. |
 | `mileage_unit` | `km` or `mi` (also `miles`, `kilometres`) | Use this if the unit is not inside `mileage`. |
-| `mileage_qualifier` | `indicated`, `believed`, `warranted`, `unknown` | Use this if the qualifier is not inside `mileage`. |
+| `mileage_qualifier` | `indicated`, `believed` (or `believed genuine`), `warranted`, `unknown` | Use this if the qualifier is not inside `mileage`. |
 
 - A number **without a unit is rejected**, because guessing km or miles would corrupt the data.
 - No qualifier means `unknown`. Odometer readings on classics are often wrong or have
@@ -73,7 +73,7 @@ uv run apex-mr import-csv path/to/file.csv --source "Source name" [--source-type
 | `currency` | ISO 4217 code | **Required if any amount is given.** Supported now: EUR, GBP, USD, CHF, JPY, AUD, CAD, DKK, SEK, NOK, HKD. |
 | `estimate_low`, `estimate_high` | amount | Low must not be higher than high. |
 | `result_status` | see below | Empty means `unknown`. |
-| `result_price` | amount | Only allowed when the status is `sold`, `sold_after_sale` or `unknown`. |
+| `result_price` | amount | Only allowed when the status is `sold`, `sold_after_sale`, `unknown` or `bid to` (then it is the highest bid, stored with price type `high_bid`). |
 | `price_includes_premium` | `yes` / `no` / empty | Whether `result_price` includes the buyer's premium. Empty means `unknown`. |
 | `buyers_premium_rate` | percentage, for example `15` or `12.5%` | Only if known. |
 
@@ -98,6 +98,7 @@ Accepted spellings include `98,500`, `£98,500`, `€ 621.000`, `18.500,25`, `CH
 | `not_sold` | `not sold`, `unsold`, `no sale`, `passed`, `bought in` |
 | `withdrawn` | `withdrawn` |
 | `sold_after_sale` | `sold after sale`, `sold after auction`, `post-sale` |
+| `not_sold`, price kept as the high bid | `bid to`, `high bid`, `highest bid` |
 | `unknown` | empty, `unknown` |
 
 Any other value is a validation error, so new wording is noticed instead of being

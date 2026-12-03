@@ -7,8 +7,10 @@ and a re-normalise command, so parsing can improve over time without losing sour
 
 It also has a static preview web app (in Dutch) with the market results and **client
 collection portfolios** (value, performance, allocation and advice per car), built from
-fictitious sample data only. Not included yet: source connectors or scraping, and access
-control for real client pages.
+fictitious sample data only. Ingestion runs through source adapters with a polite HTTP
+client (see [docs/sources.md](docs/sources.md)); the only adapter so far is the CSV
+template, because no auction site has yet been verified to allow automated access. Not
+included yet: auction-house adapters, and access control for real client pages.
 
 ## Stack
 
@@ -48,6 +50,21 @@ Without Docker (for example in a cloud dev container), any local Postgres 16 wit
 role and databases works. See `.env.example` for the expected URLs.
 
 ## Importing data
+
+```bash
+uv run apex-mr ingest csv docs/csv_template.csv [--limit N] [--dry-run]
+```
+
+```bash
+uv run apex-mr reparse csv
+```
+
+`ingest` runs a source adapter: it stores every document in `raw_documents` first,
+normalises it into `observations` (re-running adds no duplicates) and logs the run in
+`ingest_runs`. `reparse` rebuilds observations from the stored raw documents without
+network access. Sources, the research on which auction sites may be fetched, and the CSV
+template are in [docs/sources.md](docs/sources.md). The older commands below do the
+same for a CSV file:
 
 ```bash
 uv run apex-mr import-csv tests/fixtures/sample_auction_results.csv --source "Sample (fictitious)"
@@ -308,7 +325,7 @@ uv run apex-mr seed
 
 ```text
 src/apex_market_reader/
-  config.py          settings (DATABASE_URL, TEST_DATABASE_URL)
+  config.py          settings (DATABASE_URL, TEST_DATABASE_URL, APEX_* options)
   db.py              engine and session helpers
   enums.py           controlled vocabularies
   models.py          SQLAlchemy models (see docs/data-model.md)
@@ -318,7 +335,10 @@ src/apex_market_reader/
     aliases.py       make/model alias maps (extend here)
     parsing.py       money, mileage, status, … parsers
     schemas.py       Pydantic NormalisedRecord + CSV column list
-  importer.py        import_csv and renormalise
+  importer.py        import_csv, renormalise, and the shared normalise/upsert step
+  sources/           ingestion: base.py (adapter interface), http.py (polite client:
+                     robots.txt, rate limit, retries, cache), runner.py (ingest, reparse),
+                     csv_source.py
   cli.py             `apex-mr` command
   api.py             FastAPI app (/health)
   dashboard.py       figures for the dashboard (sell-through, completeness, …)
@@ -338,5 +358,6 @@ media/holdings/      photos per client and car (none in the repository)
 migrations/          Alembic
 tests/               pytest (unit + Postgres integration), fixtures/
 docs/csv-import.md   CSV format
+docs/sources.md      source research, ingestion, CSV template (docs/csv_template.csv)
 docs/data-model.md   data model
 ```

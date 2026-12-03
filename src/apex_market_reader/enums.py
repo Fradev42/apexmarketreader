@@ -48,6 +48,15 @@ class NormalisationStatus(StrEnum):
     FAILED = "failed"
 
 
+class IngestRunStatus(StrEnum):
+    """Outcome of one ``apex-mr ingest`` run (stored in ``ingest_runs``)."""
+
+    RUNNING = "running"
+    OK = "ok"  # every item stored and normalised
+    PARTIAL = "partial"  # finished, but some items failed
+    FAILED = "failed"  # stopped early (robots.txt disallowed, unreadable file, ...)
+
+
 class MileageUnit(StrEnum):
     KM = "km"
     MI = "mi"
