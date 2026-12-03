@@ -1,11 +1,13 @@
 """The shared page layout and the building blocks every page uses.
 
 One base layout (:func:`page`): the top bar with the APEX wordmark (top left, links home),
-the main navigation with the active page marked, a "Voorbeelddata" badge and the build
-date; then the content; then the footer with the trade name, the disclaimer and the
-version. Plus: KPI tiles, signed deltas (sign + arrow + colour, never colour alone), the
-photo slot with its branded placeholder, the value-over-time chart (server-rendered SVG
-with a data table fallback) and allocation bars.
+the main navigation with the active page marked and, on the right, the currency selector,
+a gear button to the system page and the "Voorbeelddata" badge, with the exchange-rate
+disclosure beneath; then the content. There is no footer: this is an internal tool, and
+the build details (version, commit, time) are on the system page. Plus: KPI tiles, signed
+deltas (sign + arrow + colour, never colour alone), the photo slot with its branded
+placeholder, the value-over-time chart (server-rendered SVG with a data table fallback)
+and allocation bars.
 
 All visible text is Dutch. Styling lives in one stylesheet, ``assets/apex.css``, built
 from ``static/apex-thema.css`` (brand tokens) + ``static/app.css`` (layout and
@@ -18,12 +20,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from html import escape
 
-from apex_market_reader import __version__, nl
+from apex_market_reader import nl
 from apex_market_reader.money import (
     AGGREGATE,
     aggregate,
     axis_label,
-    current_rates,
     disclosure,
     money,
     rates_script,
@@ -51,18 +52,44 @@ NAV = (
     ("overzicht", "Overzicht", ""),
     ("klanten", "Klanten", "klanten/"),
     ("markt", "Markt", "markt/"),
-    ("systeem", "Systeem", "systeem/"),
 )
-TRADE_NAME = "APEX Collection Care — een handelsnaam van Frades BV"
-DISCLAIMER = "Waarderingen zijn indicatief en vormen geen financieel advies."
+# The system page is not in the menu: a gear button next to the currency selector leads there.
+SYSTEM = ("systeem", "Systeem", "systeem/")
+
+
+def _gear_path(teeth: int = 8, outer: float = 10.0, inner: float = 7.4) -> str:
+    """An outline gear on a 24 x 24 grid: flat-topped teeth joined by arcs."""
+    points = []
+    step = 360 / teeth
+    for i in range(teeth):
+        mid = i * step
+        for angle, radius in ((mid - 14, inner), (mid - 8, outer), (mid + 8, outer)):
+            a = math.radians(angle)
+            points.append((12 + radius * math.cos(a), 12 + radius * math.sin(a)))
+        a = math.radians(mid + 14)
+        points.append((12 + inner * math.cos(a), 12 + inner * math.sin(a)))
+    parts = [f"M{points[0][0]:.2f} {points[0][1]:.2f}"]
+    for i, (x, y) in enumerate(points[1:], start=1):
+        if i % 4 == 0:  # from one tooth to the next along the body
+            parts.append(f"A{inner} {inner} 0 0 1 {x:.2f} {y:.2f}")
+        else:
+            parts.append(f"L{x:.2f} {y:.2f}")
+    parts.append(f"A{inner} {inner} 0 0 1 {points[0][0]:.2f} {points[0][1]:.2f}Z")
+    return "".join(parts)
+
+
+GEAR_ICON = (
+    '<svg class="tandwiel" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" '
+    'focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" '
+    f'stroke-linejoin="round"><path d="{_gear_path()}"/><circle cx="12" cy="12" r="3"/></svg>'
+)
 
 
 @dataclass(frozen=True)
 class Chrome:
-    """What the top bar and footer show; the same on every page of one build."""
+    """What the top bar shows; the same on every page of one build."""
 
     built_at: dt.datetime
-    commit: str | None = None
     sample_data: bool = True  # shows the "Voorbeelddata" badge
     fonts: tuple[str, ...] = ()  # stylesheet hrefs of the self-hosted web fonts
 
@@ -78,35 +105,21 @@ def _topbar(root: str, active: str, chrome: Chrome) -> str:
         if chrome.sample_data
         else ""
     )
-    built = chrome.built_at.date()
+    key, label, href = SYSTEM
+    current = ' aria-current="page"' if key == active else ""
+    gear = (
+        f'<a class="systeemknop" href="{root}{href}" aria-label="{label}" title="{label}"'
+        f"{current}>{GEAR_ICON}</a>"
+    )
     return f"""<header class="topbalk">
 <div class="wrap topbalk-in">
 <a class="merk" href="{root or "./"}"><img src="{root}{WORDMARK_FILE}"
   alt="APEX — naar het overzicht" width="{WORDMARK_WIDTH}" height="{WORDMARK_HEIGHT}"></a>
 <nav class="hoofdmenu" aria-label="Hoofdmenu"><ul>{"".join(items)}</ul></nav>
-<div class="topbalk-meta">{selector()}{badge}<span class="bouwdatum">Bijgewerkt
-<time datetime="{built.isoformat()}">{nl.date(built)}</time></span></div>
+<div class="topbalk-meta">{selector()}{gear}{badge}</div>
+<p class="topbalk-koers" id="valuta-uitleg">{escape(disclosure())}</p>
 </div>
 </header>"""
-
-
-def _footer(chrome: Chrome) -> str:
-    commit = f" · commit <code>{escape(chrome.commit[:7])}</code>" if chrome.commit else ""
-    sample = (
-        " Alle klanten, wagens, waarderingen en veilingresultaten op deze site zijn "
-        "fictieve voorbeelddata."
-        if chrome.sample_data
-        else ""
-    )
-    return f"""<footer class="voet">
-<div class="wrap voet-in">
-<p class="voet-naam">{escape(TRADE_NAME)}</p>
-<p>{DISCLAIMER}{sample}</p>
-<p class="voet-koers">{escape(disclosure())} Bron: {escape(current_rates().source_label)}.</p>
-<p class="voet-versie">Versie {escape(__version__)}{commit} · gebouwd
-{nl.date(chrome.built_at.date())}</p>
-</div>
-</footer>"""
 
 
 def page(
@@ -141,7 +154,6 @@ def page(
 <main id="inhoud">
 {body}
 </main>
-{_footer(chrome)}
 {rates_script()}
 <script src="{root}{CURRENCY_SCRIPT}"></script>
 {js}</body></html>

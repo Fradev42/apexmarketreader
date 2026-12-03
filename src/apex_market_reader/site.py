@@ -1609,7 +1609,6 @@ def _write_pages(
     data = load_site_data(session, fx)
     chrome = Chrome(
         built_at=now,
-        commit=info.commit,
         sample_data=all(c.fictitious for c in clients),
         fonts=tuple(fonts),
     )

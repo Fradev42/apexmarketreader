@@ -12,6 +12,7 @@ from apex_market_reader.money import (
     DisplayRates,
     IndicativeFx,
     aggregate,
+    disclosure,
     format_axis,
     format_minor,
     money,
@@ -113,7 +114,10 @@ def test_selector_and_rates() -> None:
     assert '<label for="valuta-keuze">Valuta</label>' in html
     assert '<option value="EUR" selected>EUR €</option>' in html
     assert [option_label(c) for c in ("GBP", "CHF", "USD")] == ["GBP £", "CHF", "USD $"]
-    assert "indicatieve koers van 31 december 2025; niet de koers op de verkoopdatum" in html
+    assert 'aria-describedby="valuta-uitleg"' in html  # the visible disclosure (layout.py)
+    assert disclosure() == (
+        "Omgerekend aan indicatieve koers van 31 december 2025; niet de koers op de verkoopdatum."
+    )
     data = json.loads(RATES.as_json())
     assert data["asOf"] == "2025-12-31" and data["source"] == "ECB-referentiekoers"
     assert data["rates"]["GBP"] == "1.14600046" and data["currencies"][0] == "EUR"

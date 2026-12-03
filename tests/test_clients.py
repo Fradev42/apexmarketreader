@@ -100,17 +100,30 @@ def test_every_page_builds_with_the_logo_link(session: Session, tmp_path: Path) 
     assert len([p for p in pages if p.startswith("lots/")]) == 31
 
     active = {"index.html": "Overzicht", "klanten": "Klanten", "markt": "Markt"}
-    active |= {"systeem": "Systeem", "lots": "Markt"}
+    active |= {"systeem": None, "lots": "Markt"}
     for rel in pages:
         html = (site / rel).read_text(encoding="utf-8")
         depth = rel.count("/")
         root = "../" * depth or "./"
         assert f'<a class="merk" href="{root}">' in html, rel
         assert '<meta name="robots" content="noindex,nofollow">' in html, rel
-        assert "geen financieel advies" in html, rel
-        current = re.search(r'<a href="[^"]*" aria-current="page">([^<]+)</a>', html)
+        assert "<footer" not in html, rel
+        nav = html[html.index('<nav class="hoofdmenu"') : html.index("</nav>")]
+        assert re.findall(r">([^<]+)</a>", nav) == ["Overzicht", "Klanten", "Markt"], rel
+        current = re.search(r'<a href="[^"]*" aria-current="page">([^<]+)</a>', nav)
         key = rel.split("/")[0]
-        assert current is not None and current.group(1) == active[key], rel
+        assert (current.group(1) if current else None) == active[key], rel
+        # The gear: right after the currency selector, marked current on the system page.
+        meta = html[html.index('<div class="topbalk-meta">') : html.index("</header>")]
+        gear = re.search(r'<a class="systeemknop" href="([^"]+)" ([^>]*)>', meta)
+        assert gear is not None and gear.group(1) == f"{'../' * depth}systeem/", rel
+        assert 'aria-label="Systeem" title="Systeem"' in gear.group(2), rel
+        assert ('aria-current="page"' in gear.group(2)) == (key == "systeem"), rel
+        assert meta.index('id="valuta-keuze"') < gear.start() < meta.index("Voorbeelddata")
+        assert (
+            '<p class="topbalk-koers" id="valuta-uitleg">Omgerekend aan indicatieve koers van '
+            "31 december 2025; niet de koers op de verkoopdatum.</p>" in meta
+        ), rel
 
 
 def test_portfolio_page(session: Session, tmp_path: Path) -> None:
@@ -232,5 +245,4 @@ def test_every_amount_goes_through_the_money_helper(session: Session, tmp_path: 
         html = path.read_text(encoding="utf-8")
         assert stray_amounts(html) == [], path
         assert html.count('id="fx-rates"') == 1 and 'id="valuta-keuze"' in html, path
-        assert "niet de koers op de verkoopdatum" in html, path
         assert "valuta.js" in html, path

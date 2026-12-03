@@ -112,9 +112,10 @@ the tests, ruff and the sample import, then renders a static status report with
 The site is generated at build time (no backend, no framework), in Dutch, in the APEX
 Collection Care house style (see [DESIGN.md](DESIGN.md)). Every page shares one layout
 (`layout.py`): the APEX wordmark linking to the overview, the menu *Overzicht · Klanten ·
-Markt · Systeem*, a *Voorbeelddata* badge while all client data is fictitious, the build
-date, and a footer with the trade name and the disclaimer that valuations are indicative and
-not financial advice. One stylesheet (`assets/apex.css`, built from `static/apex-thema.css`,
+Markt*, and on the right the *Valuta* selector, a gear button to *Systeem* and a
+*Voorbeelddata* badge while all client data is fictitious, with the exchange-rate disclosure
+beneath. There is no footer (internal tool); version, commit and build time are at the top
+of `/systeem/`. One stylesheet (`assets/apex.css`, built from `static/apex-thema.css`,
 `static/app.css` and `static/markt.css`); fonts are self-hosted; no tracking, no CDN, no
 images from the web. Every page works without JavaScript; the little JS there is (table
 sorting and filters, the cards/table toggle) only adds to it. All pages carry

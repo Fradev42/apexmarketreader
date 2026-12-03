@@ -3,6 +3,7 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from apex_market_reader import __version__
 from apex_market_reader.importer import import_csv
 from apex_market_reader.site import (
     FONT_STYLESHEETS,
@@ -48,9 +49,12 @@ def test_build_site(session: Session, tmp_path: Path) -> None:
     assert "https://github.com/example/repo/commit/abcdef1234567" in system
     assert "<code>observations</code>" in system
     assert "feature/x" in system
+    # Version, commit and build time lead the system page (there is no footer).
+    build = system[system.index('id="status-titel"') : system.index("<dt>Tests</dt>")]
+    assert ">abcdef1</a>" in build and f"v{__version__}" in build and "UTC" in build
     assert (site / "_headers").exists()
     assert "noindex" in (site / "_headers").read_text(encoding="utf-8")
-    # One stylesheet, the wordmark linking home, the build date and the sample-data badge.
+    # One stylesheet, the wordmark linking home and the sample-data badge.
     header = home[home.index("<header") : home.index("</header>")]
     assert '<a class="merk" href="./">' in header
     assert 'src="assets/apex-wordmark.svg"' in header
@@ -60,8 +64,7 @@ def test_build_site(session: Session, tmp_path: Path) -> None:
     css = (site / "assets" / "apex.css").read_text(encoding="utf-8")
     assert "--kleur-accent: #1f3a2e" in css
     assert (site / "assets" / "apex-wordmark.svg").read_text(encoding="utf-8").startswith("<svg")
-    assert "een handelsnaam van Frades BV" in home
-    assert "geen financieel advies" in home
+    assert "<footer" not in home  # internal tool: no footer, no trade-name line
 
 
 def test_build_site_escapes_html(session: Session, tmp_path: Path) -> None:
@@ -109,7 +112,7 @@ def test_one_page_per_lot_and_none_for_failed_rows(session: Session, tmp_path: P
     assert not any("triumph" in p or "lotus" in p for p in pages)  # the two failed rows
     for page in (site / "lots").glob("*/index.html"):
         html = page.read_text(encoding="utf-8")
-        assert "fictieve voorbeelddata" in html
+        assert ">Voorbeelddata</span>" in html  # the badge in the top bar
         assert "NaN" not in html
         assert '<link rel="stylesheet" href="../../assets/apex.css">' in html
         assert '<a class="merk" href="../../">' in html

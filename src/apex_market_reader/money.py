@@ -370,18 +370,17 @@ def option_label(currency: str) -> str:
 
 def selector(rates: DisplayRates | None = None) -> str:
     """The "Valuta" select in the top bar. Shown only when JavaScript runs (it does
-    nothing without), so a page without JS reads in EUR with no dead control."""
+    nothing without), so a page without JS reads in EUR with no dead control. It is
+    described by the visible disclosure beneath it (``id="valuta-uitleg"``, layout.py)."""
     rates = rates or current_rates()
     options = "".join(
         f'<option value="{c}"{" selected" if c == "EUR" else ""}>{escape(option_label(c))}</option>'
         for c in rates.currencies
     )
-    note = escape(disclosure(rates))
     return (
-        f'<div class="valuta" title="{note}"><label for="valuta-keuze">Valuta</label>'
-        f'<select id="valuta-keuze" name="valuta" aria-describedby="valuta-uitleg">'
-        f'{options}</select><span id="valuta-uitleg" class="visueel-verborgen">{note}</span>'
-        "</div>"
+        '<div class="valuta"><label for="valuta-keuze">Valuta</label>'
+        '<select id="valuta-keuze" name="valuta" aria-describedby="valuta-uitleg">'
+        f"{options}</select></div>"
     )
 
 

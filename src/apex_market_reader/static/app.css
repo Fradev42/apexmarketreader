@@ -26,8 +26,8 @@
 .topbalk { background: var(--kleur-wit); border-bottom: var(--kaart-rand); }
 .topbalk-in {
   display: grid; align-items: center; gap: 0 2rem;
-  grid-template-columns: auto 1fr auto; grid-template-areas: "merk menu meta";
-  min-height: 4.75rem;
+  grid-template-columns: auto 1fr auto; grid-template-areas: "merk menu meta" "koers koers koers";
+  grid-template-rows: minmax(4.25rem, auto) auto;
 }
 .merk { grid-area: merk; display: inline-flex; align-items: center; min-height: 3rem; }
 .merk img { width: 7.5rem; height: auto; }
@@ -50,11 +50,29 @@
   gap: 0.25rem 0.9rem; margin: 0; max-width: none; font-size: var(--klein);
   color: var(--kleur-tekst-zacht);
 }
+/* The system page: a gear next to the currency selector, not a menu item. At least 44 px
+   square; the active state matches the menu (green, bordeaux underline). */
+.systeemknop {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: max(2.75rem, 44px); height: max(2.75rem, 44px); color: var(--kleur-accent);
+  border-radius: var(--radius); box-shadow: inset 0 -3px 0 transparent;
+}
+.systeemknop:hover { background: var(--kleur-vlak); color: var(--kleur-accent); }
+.systeemknop:focus-visible { outline: 3px solid var(--kleur-focus); outline-offset: 2px; }
+.systeemknop[aria-current="page"] { box-shadow: inset 0 -3px 0 var(--kleur-accent-2); }
+.tandwiel { width: 1.5rem; height: 1.5rem; }
+/* The exchange-rate disclosure, beneath the selector on every page (with or without JS:
+   the server's EUR figures use the same rate). */
+.topbalk-koers {
+  grid-area: koers; justify-self: end; max-width: none; margin: -0.35rem 0 0.5rem;
+  font-size: var(--klein); line-height: 1.35; color: var(--kleur-tekst-zacht); text-align: right;
+}
 @media (max-width: 60em) {
   .topbalk-in {
-    grid-template-columns: auto 1fr; grid-template-areas: "merk meta" "menu menu";
-    padding-top: 0.5rem;
+    grid-template-columns: auto 1fr; grid-template-areas: "merk meta" "koers koers" "menu menu";
+    grid-template-rows: auto auto auto; padding-top: 0.5rem;
   }
+  .topbalk-koers { justify-self: stretch; margin: 0.35rem 0 0.5rem; text-align: left; }
   .hoofdmenu { border-top: var(--kaart-rand); margin-inline: calc(var(--rand) * -1); }
   .hoofdmenu ul {
     flex-wrap: nowrap; overflow-x: auto; padding-inline: calc(var(--rand) - 0.85rem);
@@ -63,19 +81,13 @@
   .hoofdmenu a { min-height: 3rem; }
 }
 @media (max-width: 30em) {
-  .bouwdatum { display: none; }  /* the footer still says when the site was built */
   .merk img { width: 6.5rem; }
   .hoofdmenu a { padding: 0 0.7rem; }
 }
 
-/* ── Footer ─────────────────────────────────────────────── */
-.voet { margin-top: var(--ruimte-4); background: var(--kleur-accent); color: var(--kleur-op-groen); }
-.voet-in { padding-block: 2.5rem; }
-.voet p { max-width: 60rem; }
-.voet-naam { font-family: var(--font-titel); font-size: 1.25rem; color: #fff; }
-.voet-versie { font-size: var(--klein); margin-bottom: 0; }
-.voet code { color: inherit; }
-.voet :focus-visible { outline-color: #fff; }
+/* No footer: room below the last section so it does not touch the window edge. */
+main { padding-bottom: var(--ruimte-4); }
+main:has(> .sectie--vlak:last-child) { background: var(--kleur-vlak); }  /* no two-tone strip */
 
 /* ── Page heads and sections ────────────────────────────── */
 .held { background: var(--kleur-vlak); border-bottom: var(--kaart-rand); }
@@ -450,4 +462,3 @@ html[data-valuta-wacht] .money { visibility: hidden; }
 .money-main { white-space: nowrap; }
 .bedrag .money, td.bedrag .money { text-align: right; }
 .kpi-getal .money-orig, .getal .money-orig { margin-top: 0.15rem; }
-.voet-koers { font-size: var(--klein); }
