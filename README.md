@@ -127,6 +127,20 @@ CRON_TZ=Europe/Brussels
 0 7 20 * * cd /srv/apexmarketreader && uv run apex-mr refresh-hicp >> logs/hicp.log 2>&1
 ```
 
+## VIN and chassis numbers
+
+```bash
+uv run apex-mr decode-vin --all-missing --dry-run    # classification and plan, no requests
+uv run apex-mr decode-vin --all-missing
+uv run apex-mr decode-vin --vehicle-id 49            # decode + decoded vs manual, side by side
+uv run apex-mr decode-vin --vehicle-id 49 --apply-field model_year
+```
+
+Classifies each client car's identifier as a 17-character VIN or an older chassis number,
+and decodes VINs (offline facts, then NHTSA vPIC) into suggestions kept in
+`vehicle_decodes`. Manual data is never overwritten automatically. See
+[docs/vin.md](docs/vin.md).
+
 ## Monthly valuations of client cars
 
 ```bash
@@ -427,4 +441,5 @@ docs/watchlist.md    watchlist format, matching, request budget and cadence
 docs/autouncle.md    AutoUncle valuations: what is verified, settings, job, scheduling
 docs/fx.md           EUR conversion at the ECB rate of the sale date (Frankfurter)
 docs/hicp.md         Belgian HICP from Eurostat: deflate, real_return, refresh-hicp
+docs/vin.md          VIN / chassis classification, decoders (offline, vPIC, EU stub), decode-vin
 ```

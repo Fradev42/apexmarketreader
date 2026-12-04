@@ -59,6 +59,7 @@ from apex_market_reader.enums import (
     AttributeMethod,
     Channel,
     HoldingStatus,
+    IdentifierType,
     IngestRunStatus,
     MileageQualifier,
     MileageUnit,
@@ -74,6 +75,7 @@ from apex_market_reader.enums import (
     Transmission,
     TriState,
     ValuationMethod,
+    VehicleDecodeStatus,
     VehicleValuationStatus,
 )
 
@@ -727,6 +729,7 @@ class Holding(Base):
         CheckConstraint("mileage_value IS NULL OR mileage_value >= 0", name="mileage_non_negative"),
         UniqueConstraint("client_id", "slug"),
         Index("ix_holdings_make_model", "make", "model"),
+        Index("ix_holdings_identifier_normalised", "identifier_normalised"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -738,6 +741,15 @@ class Holding(Base):
     variant: Mapped[str | None] = mapped_column(String(200))
     model_year: Mapped[int | None] = mapped_column(Integer)
     chassis_number: Mapped[str | None] = mapped_column(String(100))
+    # The car's VIN or chassis number as recorded, and its classification
+    # (``identifiers.classify``): set together with :meth:`set_identifier`.
+    identifier: Mapped[str | None] = mapped_column(String(100))
+    identifier_type: Mapped[IdentifierType] = mapped_column(
+        text_enum(IdentifierType, "identifier_type"),
+        default=IdentifierType.UNKNOWN,
+        server_default=IdentifierType.UNKNOWN.value,
+    )
+    identifier_normalised: Mapped[str | None] = mapped_column(String(100))
 
     mileage_value: Mapped[int | None] = mapped_column(Integer)
     mileage_unit: Mapped[MileageUnit | None] = mapped_column(text_enum(MileageUnit, "mileage_unit"))
@@ -767,6 +779,14 @@ class Holding(Base):
     created_at: Mapped[dt.datetime] = _now_col()
 
     client: Mapped[Client] = relationship(back_populates="holdings")
+
+    def set_identifier(self, raw: str | None) -> None:
+        """Record a VIN or chassis number together with its classification."""
+        from apex_market_reader.identifiers import classify
+
+        self.identifier = raw.strip() if raw and raw.strip() else None
+        self.identifier_type, self.identifier_normalised = classify(self.identifier)
+
     valuations: Mapped[list["HoldingValuation"]] = relationship(
         back_populates="holding",
         cascade="all, delete-orphan",
@@ -909,6 +929,39 @@ class VehicleValuation(Base):
     raw_response: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     http_status: Mapped[int | None] = mapped_column(SmallInteger)
     api_calls: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"))
+    error_message: Mapped[str | None] = mapped_column(Text)
+
+    holding: Mapped[Holding] = relationship()
+
+
+class VehicleDecode(Base):
+    """One decode of a client car's identifier by one provider (``vin.py``).
+
+    History: rows are only added. ``decoded`` holds suggestions (make, model, model_year,
+    body, engine, ...) that never overwrite the manual fields on ``holdings``; applying
+    one is an explicit ``decode-vin --apply-field``. ``identifier`` is the normalised
+    identifier that was decoded, so a later change of identifier is visible.
+    """
+
+    __tablename__ = "vehicle_decodes"
+    __table_args__ = (
+        Index("ix_vehicle_decodes_identifier_provider", "identifier", "provider"),
+        Index("ix_vehicle_decodes_holding_requested", "holding_id", "requested_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    holding_id: Mapped[int] = mapped_column(ForeignKey("holdings.id", ondelete="CASCADE"))
+    identifier: Mapped[str] = mapped_column(String(100))
+    identifier_type: Mapped[IdentifierType] = mapped_column(
+        text_enum(IdentifierType, "identifier_type")
+    )
+    provider: Mapped[str] = mapped_column(String(20))  # offline / vpic / eu
+    requested_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[VehicleDecodeStatus] = mapped_column(text_enum(VehicleDecodeStatus, "status"))
+    decoded: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    request_url: Mapped[str | None] = mapped_column(Text)
+    http_status: Mapped[int | None] = mapped_column(SmallInteger)
+    raw_response: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     error_message: Mapped[str | None] = mapped_column(Text)
 
     holding: Mapped[Holding] = relationship()

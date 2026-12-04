@@ -364,6 +364,87 @@ def _cmd_refresh_hicp(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_decode_vin(args: argparse.Namespace) -> int:
+    from apex_market_reader.vin import (
+        apply_field,
+        compare,
+        decode_holdings,
+        default_decoders,
+        select_for_decoding,
+    )
+
+    if (args.vehicle_id is None) == (not args.all_missing):
+        print("error: give exactly one of --vehicle-id or --all-missing", file=sys.stderr)
+        return 2
+    if args.apply_field and args.vehicle_id is None:
+        print("error: --apply-field needs --vehicle-id", file=sys.stderr)
+        return 2
+    engine = make_engine(args.database_url)
+    with make_session_factory(engine)() as session:
+        holdings = select_for_decoding(
+            session, holding_id=args.vehicle_id, all_missing=args.all_missing
+        )
+        if args.vehicle_id is not None and not holdings:
+            print(f"error: no client car with id {args.vehicle_id}", file=sys.stderr)
+            return 2
+        # Cars are shown by id and VIN only, never with the client's name.
+        if args.apply_field:
+            holding = holdings[0]
+            for name in args.apply_field:
+                try:
+                    found = apply_field(session, holding, name)
+                except ValueError as exc:
+                    print(f"error: {exc}", file=sys.stderr)
+                    return 2
+                print(
+                    f"#{holding.id} {name}: {found.manual!r} -> {getattr(holding, name)!r}"
+                    f" (from {found.provider})"
+                )
+            return 0
+        s = decode_holdings(
+            session,
+            holdings,
+            default_decoders(),
+            providers=args.provider,
+            dry_run=args.dry_run,
+            force=args.force,
+        )
+        mode = "DRY RUN (no requests, nothing stored)" if args.dry_run else "decode"
+        print(f"decode-vin: {mode}")
+        by_holding: dict[int, list] = {}
+        for step in s.steps:
+            by_holding.setdefault(step.holding_id, []).append(step)
+        for holding in holdings:
+            ident = holding.identifier_normalised or "-"
+            year = holding.model_year or "?"
+            print(f"  #{holding.id:<4} {holding.identifier_type.value:<8} {ident:<20} ({year})")
+            for step in by_holding.get(holding.id, []):
+                status = f" -> {step.status.value}" if step.status else ""
+                reason = f" ({step.reason})" if step.reason else ""
+                print(f"        {step.provider:<8} {step.action}{status}{reason}")
+            if args.vehicle_id is not None and not args.dry_run:
+                for sug in compare(session, holding):
+                    if sug.decoded is not None:
+                        flag = (
+                            f"  << {sug.state.upper()}"
+                            if sug.state in ("mismatch", "conflict")
+                            else ""
+                        )
+                        print(
+                            f"        {sug.field:<11} manual {sug.manual!r:<18} decoded"
+                            f" {sug.decoded!r} [{sug.provider}]{flag}"
+                        )
+        types = ", ".join(f"{k}: {v}" for k, v in sorted(s.by_type.items()))
+        print(f"  cars: {s.holdings} ({types})")
+        print(
+            f"  requests to send: {s.count('call')}"
+            if args.dry_run
+            else f"  rows stored: {s.rows_added}"
+        )
+        print(f"  HTTP requests: {s.http_requests}")
+    return 0
+
+
 def _cmd_load_fx(args: argparse.Namespace) -> int:
     from apex_market_reader.fx import ECB_SOURCE, FxFileError, load_rates
 
@@ -524,6 +605,27 @@ def build_parser() -> argparse.ArgumentParser:
         "refresh-hicp", help="fetch the Belgian HICP from Eurostat (docs/hicp.md)"
     )
     hicp.set_defaults(func=_cmd_refresh_hicp)
+
+    vin = sub.add_parser("decode-vin", help="classify and decode client cars' VINs (docs/vin.md)")
+    vin.add_argument("--vehicle-id", type=int, help="one client car (holdings.id)")
+    vin.add_argument(
+        "--all-missing", action="store_true", help="every car whose identifier has no decode"
+    )
+    vin.add_argument("--dry-run", action="store_true", help="show the plan; no requests")
+    vin.add_argument(
+        "--provider",
+        action="append",
+        choices=["offline", "vpic", "eu"],
+        help="only this provider (repeatable)",
+    )
+    vin.add_argument("--force", action="store_true", help="ignore the cache")
+    vin.add_argument(
+        "--apply-field",
+        action="append",
+        choices=["make", "model", "model_year"],
+        help="copy the decoded value onto the manual field (with --vehicle-id)",
+    )
+    vin.set_defaults(func=_cmd_decode_vin)
 
     fx = sub.add_parser("load-fx", help="load ECB reference rates (see data/fx/)")
     fx.add_argument("path", type=Path)

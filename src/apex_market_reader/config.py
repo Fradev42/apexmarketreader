@@ -59,6 +59,13 @@ class Settings(BaseSettings):
     autouncle_max_retries: int = Field(default=4, ge=0, le=10)
     # Requests are sent one at a time, at least this far apart (rate limits: docs/autouncle.md).
     autouncle_min_interval_seconds: float = Field(default=1.0, ge=0)
+    # VIN decoding (docs/vin.md). NHTSA vPIC: free, no key. The optional EU decoder
+    # (vindecoder.eu) is enabled only when key, secret and base URL are all set.
+    apex_vpic_base_url: str = "https://vpic.nhtsa.dot.gov/api"
+    apex_vpic_min_interval_seconds: float = Field(default=1.0, ge=0)
+    vin_eu_api_key: SecretStr | None = None
+    vin_eu_api_secret: SecretStr | None = None
+    vin_eu_api_base_url: str | None = None
 
 
 @lru_cache

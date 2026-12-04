@@ -221,6 +221,14 @@ Reference tables for price normalisation. `cpi_index` is still empty.
   index values per `series_id` (e.g. `eurostat_hicp_BE_TOTAL`), with `base_year`,
   `unit`, Eurostat's `flag` and the `price_index_fetches` row holding the raw
   response. See [hicp.md](hicp.md).
+- **`holdings` identifiers** (migration 0011): `identifier` (VIN or chassis number as
+  recorded; filled from `chassis_number`, which stays), `identifier_type`
+  (`vin17` / `chassis` / `unknown`) and `identifier_normalised` (upper case, no spaces
+  or dashes). Set together through `Holding.set_identifier`.
+- **`vehicle_decodes`** (migration 0011): one row per decode of a car's identifier by
+  one provider (`offline`, `vpic`, `eu`): status (`ok` / `partial` / `not_decodable` /
+  `error`), `decoded` suggestions (JSON), request URL, HTTP status, raw response and
+  message. Rows are only added. See [vin.md](vin.md).
 - **`cpi_index`**
   - Columns `(country, period, base)` (the primary key) and `value`.
   - `period` is the first day of a month, and `value` is > 0.

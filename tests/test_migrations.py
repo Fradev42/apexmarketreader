@@ -31,6 +31,7 @@ NEW_TABLES = {
     "vehicle_valuations",
     "fx_fetches",
     "price_index",
+    "vehicle_decodes",
     "price_index_fetches",
 }
 HASH_A, HASH_B = "a" * 64, "b" * 64

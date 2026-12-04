@@ -204,3 +204,20 @@ class AdviceType(StrEnum):
     PLAN_MAINTENANCE = "plan_maintenance"
     CONSIDER_SELLING = "consider_selling"
     ACQUISITION_OPPORTUNITY = "acquisition_opportunity"
+
+
+class IdentifierType(StrEnum):
+    """What a car's identifier is (``holdings.identifier_type``)."""
+
+    VIN17 = "vin17"  # 17 characters, none of I/O/Q: a standard VIN (about 1981 onwards)
+    CHASSIS = "chassis"  # anything else: a maker's own (often pre-1981) chassis number
+    UNKNOWN = "unknown"  # no identifier recorded
+
+
+class VehicleDecodeStatus(StrEnum):
+    """Outcome of one decode of an identifier (``vehicle_decodes.status``)."""
+
+    OK = "ok"  # decoded cleanly
+    PARTIAL = "partial"  # some fields decoded, with warnings (e.g. a European check digit)
+    NOT_DECODABLE = "not_decodable"  # nothing to decode (pre-standard chassis, unknown VIN)
+    ERROR = "error"  # the request failed; retried on the next run

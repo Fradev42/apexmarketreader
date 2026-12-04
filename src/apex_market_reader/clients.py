@@ -118,6 +118,8 @@ class HoldingIn(_Strict):
     variant: str | None = None
     model_year: Annotated[int, Field(ge=1880, le=2100)] | None = None
     chassis_number: str | None = None
+    # VIN or chassis number to classify and decode; defaults to chassis_number.
+    identifier: str | None = None
     mileage: Mileage | None = None
     matching_numbers: TriState = TriState.UNKNOWN
     restoration_status: RestorationStatus = RestorationStatus.UNKNOWN
@@ -228,6 +230,7 @@ def _holding(h: HoldingIn, slug: str) -> Holding:
         sold_price_minor=to_minor(sold.price, sold.currency) if sold else None,
         sold_currency=sold.currency if sold else None,
     )
+    holding.set_identifier(h.identifier or h.chassis_number)
     holding.valuations = [
         HoldingValuation(
             valuation_date=v.date,
