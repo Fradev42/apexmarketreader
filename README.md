@@ -102,6 +102,24 @@ The fixture `tests/fixtures/sample_auction_results.csv` is **fictitious test dat
 the auction houses, sales, chassis numbers and prices are all invented. Two of its rows
 are deliberately invalid, to show error reporting.
 
+## Monthly valuations of client cars
+
+```bash
+uv run apex-mr valuations --dry-run
+uv run apex-mr valuations [--vehicle-id N] [--month YYYY-MM] [--force]
+```
+
+One AutoUncle valuation per car in a collection per month, kept as history in
+`vehicle_valuations` ([docs/autouncle.md](docs/autouncle.md)). Live requests stay
+disabled until the API mapping is verified against AutoUncle's docs. There is no
+scheduler in the repository; run it from cron on the 1st of the month at 06:00 Brussels
+time:
+
+```cron
+CRON_TZ=Europe/Brussels
+0 6 1 * * cd /srv/apexmarketreader && uv run apex-mr valuations >> logs/valuations.log 2>&1
+```
+
 ## API
 
 ```bash
@@ -353,6 +371,7 @@ src/apex_market_reader/
                      csv_source.py, registry.py (which sites may be fetched, and why),
                      planner.py (which watchlist entries a query source asks about)
   watchlist.py       load and validate config/watchlist.yaml; match records to entries
+  valuations/        monthly AutoUncle valuations: autouncle.py (client, contract), job.py
   cli.py             `apex-mr` command
   api.py             FastAPI app (/health)
   dashboard.py       figures for the dashboard (sell-through, completeness, …)
@@ -376,4 +395,5 @@ docs/csv-import.md   CSV format
 docs/sources.md      source research, ingestion, CSV template (docs/csv_template.csv)
 docs/data-model.md   data model
 docs/watchlist.md    watchlist format, matching, request budget and cadence
+docs/autouncle.md    AutoUncle valuations: what is verified, settings, job, scheduling
 ```

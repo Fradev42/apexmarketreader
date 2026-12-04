@@ -1,6 +1,6 @@
 """Command line: ``apex-mr ingest``, ``reparse``, ``rematch``, ``watchlist``,
-``import-csv``, ``renormalise``, ``seed``, ``load-fx``, ``import-clients`` and
-``build-site``."""
+``import-csv``, ``renormalise``, ``seed``, ``load-fx``, ``import-clients``,
+``valuations`` and ``build-site``."""
 
 import argparse
 import sys
@@ -245,6 +245,58 @@ def _cmd_seed(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_valuations(args: argparse.Namespace) -> int:
+    import json
+
+    from apex_market_reader.valuations.autouncle import AutoUncleError
+    from apex_market_reader.valuations.job import parse_month, run_valuations
+
+    try:
+        month = parse_month(args.month) if args.month else None
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    engine = make_engine(args.database_url)
+    with make_session_factory(engine)() as session:
+        try:
+            s = run_valuations(
+                session,
+                month=month,
+                holding_id=args.vehicle_id,
+                dry_run=args.dry_run,
+                force=args.force,
+            )
+        except (AutoUncleError, LookupError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+    mode = "dry run: no requests, nothing written" if s.dry_run else "run"
+    print(f"AutoUncle valuations for {s.month:%Y-%m} ({mode})")
+    print(f"  market:    {s.market or '(AUTOUNCLE_MARKET not set)'}")
+    print(f"  contract:  {s.contract}")
+    for item in s.items:
+        missing = f" [missing: {', '.join(item.missing)}]" if item.missing else ""
+        done = f" [{item.existing.value} this month]" if item.existing else ""
+        print(f"  #{item.holding_id} {item.client_slug}: {item.label}{missing}{done}")
+        if s.dry_run:
+            print(f"      action:  {item.action}")
+            print(f"      payload: {json.dumps(item.payload, ensure_ascii=False)}")
+        elif item.outcome is not None:
+            detail = f" ({item.detail})" if item.detail else ""
+            print(f"      {item.outcome.value}{detail}")
+        else:
+            print(f"      {item.action}")
+    label = "would call" if s.dry_run else "processed"
+    print(f"  {label + ':':14}{s.processed}")
+    if not s.dry_run:
+        print(f"  ok:           {s.ok}")
+        print(f"  no_valuation: {s.no_valuation}")
+        print(f"  errors:       {s.errors}")
+    print(f"  skipped:      {s.skipped} (missing input)")
+    print(f"  already done: {s.already_done}")
+    print(f"  API calls:    {s.api_calls}")
+    return 1 if s.errors else 0
+
+
 def _cmd_load_fx(args: argparse.Namespace) -> int:
     from apex_market_reader.fx import ECB_SOURCE, FxFileError, load_rates
 
@@ -378,6 +430,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     sed = sub.add_parser("seed", help="insert placeholder sources and the example taxonomy")
     sed.set_defaults(func=_cmd_seed)
+
+    val = sub.add_parser(
+        "valuations", help="monthly AutoUncle valuations of client cars (docs/autouncle.md)"
+    )
+    val.add_argument(
+        "--dry-run", action="store_true", help="build the payloads; no requests, no writes"
+    )
+    val.add_argument("--vehicle-id", type=int, default=None, help="only this car (holdings.id)")
+    val.add_argument("--month", default=None, help="YYYY-MM (default: the current month)")
+    val.add_argument(
+        "--force", action="store_true", help="re-value even if the month has a row (replaces it)"
+    )
+    val.set_defaults(func=_cmd_valuations)
 
     fx = sub.add_parser("load-fx", help="load ECB reference rates (see data/fx/)")
     fx.add_argument("path", type=Path)

@@ -237,6 +237,7 @@ fictitious sample clients.
 | `clients` | `slug` (unique), `display_name`, `region`, `advisor_note`, `fictitious` | `fictitious` defaults to false; the site build refuses non-fictitious clients unless `APEX_ALLOW_PRIVATE_CLIENT_PAGES` is set |
 | `holdings` | one car of a client: make, model, variant, model year, chassis number, mileage, matching numbers, restoration, condition notes, acquisition (date, amount, currency), `status` (`in_collection`, `for_sale`, `sold`), sale (date, amount, currency) | `slug` unique per client; sale fields only when `status = 'sold'`; index on `(make, model)` for comparables |
 | `holding_valuations` | indicative value on a date, currency, `method` (`advisor`), note | one per car and date |
+| `vehicle_valuations` | monthly automated valuation (AutoUncle): status, value and ranges (NUMERIC), `value_eur`, mileage used, request payload and raw response (migration 0008, [autouncle.md](autouncle.md)) | one per car, source and month |
 | `holding_images` | photo file name inside `media/holdings/<client>/<holding>/`, caption, order, `is_primary` | relative path without `..`; at most one primary photo per car (partial unique index) |
 | `holding_advice` | date, `advice_type` (`keep`, `plan_maintenance`, `consider_selling`, `acquisition_opportunity`), text, `closed_on` | open while `closed_on` is NULL |
 

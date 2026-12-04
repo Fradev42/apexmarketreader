@@ -28,6 +28,7 @@ NEW_TABLES = {
     "holding_images",
     "holding_advice",
     "ingest_runs",
+    "vehicle_valuations",
 }
 HASH_A, HASH_B = "a" * 64, "b" * 64
 

@@ -190,6 +190,15 @@ class ValuationMethod(StrEnum):
     ADVISOR = "advisor"
 
 
+class VehicleValuationStatus(StrEnum):
+    """Outcome of one automated valuation request (``vehicle_valuations.status``)."""
+
+    OK = "ok"  # a value was returned
+    NO_VALUATION = "no_valuation"  # the service answered but could not value the car
+    ERROR = "error"  # the request failed (after retries); retried on the next run
+    SKIPPED_UNSUPPORTED = "skipped_unsupported"  # not sent: input missing or unsupported
+
+
 class AdviceType(StrEnum):
     KEEP = "keep"
     PLAN_MAINTENANCE = "plan_maintenance"

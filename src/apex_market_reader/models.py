@@ -16,6 +16,8 @@
 * ``fx_rates``, ``cpi_index``- reference data for price normalisation.
 * ``clients``, ``holdings``, ``holding_valuations``, ``holding_images``,
   ``holding_advice``      - APEX clients' collections, valued like a portfolio.
+* ``vehicle_valuations``     - monthly automated valuations of held cars (AutoUncle), kept
+                               as history.
 
 No personal data of sellers, bidders or owners in the market data. Client data is kept
 to what the advice needs (a display name, a region, the cars); the repository and the
@@ -72,6 +74,7 @@ from apex_market_reader.enums import (
     Transmission,
     TriState,
     ValuationMethod,
+    VehicleValuationStatus,
 )
 
 NAMING_CONVENTION = {
@@ -768,3 +771,64 @@ class HoldingAdvice(Base):
     closed_on: Mapped[dt.date | None] = mapped_column(Date)
 
     holding: Mapped[Holding] = relationship(back_populates="advice")
+
+
+class VehicleValuation(Base):
+    """One automated valuation of a client's car for one month (``valuations/``).
+
+    History: one row per (holding, source, month), never overwritten except by an
+    explicit ``--force`` for that month. The full request and response are kept so the
+    parsing can be re-run. Money is NUMERIC in the currency the service returned, plus
+    ``value_eur`` when it could be converted. ``vehicle`` here is the client's car, i.e.
+    a ``holdings`` row (``vehicles`` is the market-side identity table).
+    """
+
+    __tablename__ = "vehicle_valuations"
+    __table_args__ = (
+        UniqueConstraint("holding_id", "source", "valuation_month"),
+        CheckConstraint("extract(day from valuation_month) = 1", name="month_first_day"),
+        CheckConstraint("currency IS NULL OR currency ~ '^[A-Z]{3}$'", name="currency_iso"),
+        CheckConstraint(
+            "status <> 'ok' OR (estimated_value IS NOT NULL AND currency IS NOT NULL)",
+            name="ok_has_value",
+        ),
+        CheckConstraint(
+            "(estimated_value IS NULL OR estimated_value >= 0)"
+            " AND (value_eur IS NULL OR value_eur >= 0)",
+            name="values_non_negative",
+        ),
+        CheckConstraint("mileage_used IS NULL OR mileage_used >= 0", name="mileage_non_negative"),
+        Index("ix_vehicle_valuations_holding_month", "holding_id", "valuation_month"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    holding_id: Mapped[int] = mapped_column(ForeignKey("holdings.id", ondelete="CASCADE"))
+    source: Mapped[str] = mapped_column(String(40))  # 'autouncle'
+    valuation_month: Mapped[dt.date] = mapped_column(Date)  # first day of the month
+    requested_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[VehicleValuationStatus] = mapped_column(
+        text_enum(VehicleValuationStatus, "status")
+    )
+    market: Mapped[str | None] = mapped_column(String(10))
+    estimated_value: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    currency: Mapped[str | None] = mapped_column(String(3))
+    value_eur: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    range_80_low: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    range_80_high: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    range_95_low: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    range_95_high: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    range_99_low: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    range_99_high: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    precision_grade: Mapped[str | None] = mapped_column(String(20))
+    price_rating: Mapped[str | None] = mapped_column(String(40))
+    mileage_used: Mapped[int | None] = mapped_column(Integer)
+    mileage_unit_used: Mapped[MileageUnit | None] = mapped_column(
+        text_enum(MileageUnit, "mileage_unit_used")
+    )
+    input_payload: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    raw_response: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    http_status: Mapped[int | None] = mapped_column(SmallInteger)
+    api_calls: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"))
+    error_message: Mapped[str | None] = mapped_column(Text)
+
+    holding: Mapped[Holding] = relationship()

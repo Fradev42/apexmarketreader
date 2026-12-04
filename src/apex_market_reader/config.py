@@ -3,7 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -41,6 +41,16 @@ class Settings(BaseSettings):
     # e.g. {"some-api": 5}. The planner spreads them over the watchlist by priority.
     apex_max_requests_per_run: int = Field(default=20, ge=1)
     apex_max_requests_per_run_by_source: dict[str, int] = Field(default_factory=dict)
+    # AutoUncle valuation API (docs/autouncle.md). Use a TEST key in development; the
+    # key decides test or live mode. No default base URL or market: both must be taken
+    # from the AutoUncle docs / account (Belgium is not confirmed as a market).
+    autouncle_api_key: SecretStr | None = None
+    autouncle_base_url: str | None = None
+    autouncle_market: str | None = None
+    autouncle_timeout_seconds: float = Field(default=30.0, gt=0)
+    autouncle_max_retries: int = Field(default=4, ge=0, le=10)
+    # Requests are sent one at a time, at least this far apart (rate limits: docs/autouncle.md).
+    autouncle_min_interval_seconds: float = Field(default=1.0, ge=0)
 
 
 @lru_cache
