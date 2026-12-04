@@ -127,6 +127,18 @@ CRON_TZ=Europe/Brussels
 0 7 20 * * cd /srv/apexmarketreader && uv run apex-mr refresh-hicp >> logs/hicp.log 2>&1
 ```
 
+## Segments and valuation routing
+
+```bash
+uv run apex-mr classify-vehicles                     # oldtimer / youngtimer / modern_exclusive
+uv run apex-mr valuations --explain                  # per car: AutoUncle or not, and why (0 calls)
+```
+
+Oldtimers are valued from market comparables, and AutoUncle is asked only when there are
+too few (at most once per quarter). Youngtimers get both every month. For recent cars
+AutoUncle comes first, with market comparables as the fallback. See
+[docs/valuation-routing.md](docs/valuation-routing.md).
+
 ## VIN and chassis numbers
 
 ```bash
@@ -441,5 +453,6 @@ docs/watchlist.md    watchlist format, matching, request budget and cadence
 docs/autouncle.md    AutoUncle valuations: what is verified, settings, job, scheduling
 docs/fx.md           EUR conversion at the ECB rate of the sale date (Frankfurter)
 docs/hicp.md         Belgian HICP from Eurostat: deflate, real_return, refresh-hicp
+docs/valuation-routing.md  segments, routing policy, fallbacks, cooldown, explain
 docs/vin.md          VIN / chassis classification, decoders (offline, vPIC, EU stub), decode-vin
 ```

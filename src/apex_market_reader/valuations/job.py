@@ -7,6 +7,9 @@
   the parsed fields. A failure of one car is recorded on its row and the run goes on.
 * Never overwrites an ``ok`` / ``no_valuation`` row, except with ``force`` for that
   month (``--force``). Earlier months are never touched.
+* Routing (``valuations/routing.py``): per car the segment policy decides whether
+  AutoUncle is asked at all (``routed`` in the summary), and after the run the month's
+  decision and combined result are written to ``valuation_decisions``.
 * ``latest_valuation`` returns the most recent ``ok`` row, so a month without a value
   never hides the last good one.
 """
@@ -37,6 +40,13 @@ from apex_market_reader.valuations.autouncle import (
     decode_json,
     idempotency_key,
 )
+from apex_market_reader.valuations.routing import (
+    Route,
+    RoutingConfig,
+    input_fingerprint,
+    record_decision,
+)
+from apex_market_reader.valuations.routing import route as route_car
 
 SOURCE = "autouncle"
 DONE = (VehicleValuationStatus.OK, VehicleValuationStatus.NO_VALUATION)
@@ -81,6 +91,7 @@ class PlannedValuation:
     action: str  # "call", "skip: missing input", "already done", ...
     outcome: VehicleValuationStatus | None = None
     detail: str | None = None
+    route: Route | None = None
 
 
 @dataclass
@@ -95,6 +106,7 @@ class ValuationRunSummary:
     errors: int = 0
     skipped: int = 0
     already_done: int = 0
+    routed: int = 0  # not sent: the segment policy did not ask for AutoUncle
     api_calls: int = 0
     items: list[PlannedValuation] = field(default_factory=list)
 
@@ -185,6 +197,7 @@ def _save(
     row.http_status = http_status
     row.api_calls = api_calls
     row.error_message = error if error else (parsed.reason if parsed else None)
+    row.input_fingerprint = input_fingerprint(holding)
     session.flush()
     return row
 
@@ -201,25 +214,33 @@ def run_valuations(
     force: bool = False,
     fx: FxTable | None = None,
     now: dt.datetime | None = None,
+    routing: RoutingConfig | None = None,
+    route: bool = True,
 ) -> ValuationRunSummary:
     """Value every car that needs it for ``month`` (default: this month). Commits per car.
 
     ``dry_run`` builds the payloads and reports what would happen: no request, no write,
-    no API key needed. A real run needs a verified contract, a client (or the
-    ``AUTOUNCLE_*`` settings) and a market; otherwise it raises before any request.
+    no API key needed. With ``route`` (the default) the segment policy decides per car
+    whether AutoUncle is asked; ``route=False`` asks for every car. A real run needs a
+    verified contract, a client (or the ``AUTOUNCLE_*`` settings) and a market;
+    otherwise it raises before any request.
     """
     now = now or dt.datetime.now(dt.UTC)
     month = month_start(month or now.date())
     market = market or get_settings().autouncle_market
     summary = ValuationRunSummary(month, dry_run, market, contract.name)
+    routing = routing or RoutingConfig.from_settings()
 
     plans: list[tuple[Holding, VehicleInput, VehicleValuation | None, PlannedValuation]] = []
     for holding in select_holdings(session, holding_id):
         vehicle = vehicle_input(holding)
         existing = _existing(session, holding.id, month)
         missing = vehicle.missing(contract.required)
+        decision = route_car(session, holding, month, routing) if route else None
         if existing is not None and existing.status in DONE and not force:
             action = "already done"
+        elif decision is not None and not decision.call_autouncle:
+            action = f"routed ({decision.action}): {decision.reason}"
         elif missing:
             action = "skip: missing input"
         else:
@@ -233,6 +254,7 @@ def run_valuations(
             missing=missing,
             existing=existing.status if existing else None,
             action=action,
+            route=decision,
         )
         summary.items.append(plan)
         plans.append((holding, vehicle, existing, plan))
@@ -241,13 +263,19 @@ def run_valuations(
         for *_, plan in plans:
             if plan.action == "already done":
                 summary.already_done += 1
+            elif plan.action.startswith("routed"):
+                summary.routed += 1
             elif plan.missing:
                 summary.skipped += 1
             else:
                 summary.processed += 1
         return summary
 
-    if any(plan.action not in ("already done", "skip: missing input") for *_, plan in plans):
+    if any(
+        plan.action not in ("already done", "skip: missing input")
+        and not plan.action.startswith("routed")
+        for *_, plan in plans
+    ):
         if not contract.verified:
             raise ContractNotVerified(
                 f"contract {contract.name!r} is not verified against the AutoUncle docs; "
@@ -262,6 +290,9 @@ def run_valuations(
     for holding, vehicle, existing, plan in plans:
         if plan.action == "already done":
             summary.already_done += 1
+            continue
+        if plan.action.startswith("routed"):
+            summary.routed += 1
             continue
         summary.processed += 1
         requested_at = now
@@ -350,6 +381,10 @@ def run_valuations(
         else:
             summary.errors += 1
     summary.api_calls = client.calls - calls_at_start if client is not None else 0
+    for _holding, _vehicle, _existing_row, plan in plans:
+        if plan.route is not None:
+            record_decision(session, plan.route, routing, now)
+    session.commit()
     return summary
 
 

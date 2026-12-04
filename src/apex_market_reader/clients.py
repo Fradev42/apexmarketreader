@@ -117,6 +117,7 @@ class HoldingIn(_Strict):
     model: Annotated[str, StringConstraints(min_length=1)]
     variant: str | None = None
     model_year: Annotated[int, Field(ge=1880, le=2100)] | None = None
+    first_registration_year: Annotated[int, Field(ge=1880, le=2100)] | None = None
     chassis_number: str | None = None
     # VIN or chassis number to classify and decode; defaults to chassis_number.
     identifier: str | None = None
@@ -216,6 +217,7 @@ def _holding(h: HoldingIn, slug: str) -> Holding:
         model=h.model,
         variant=h.variant,
         model_year=h.model_year,
+        first_registration_year=h.first_registration_year,
         chassis_number=h.chassis_number,
         mileage_value=h.mileage.value if h.mileage else None,
         mileage_unit=h.mileage.unit if h.mileage else None,

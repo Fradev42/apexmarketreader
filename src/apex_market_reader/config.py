@@ -59,6 +59,18 @@ class Settings(BaseSettings):
     autouncle_max_retries: int = Field(default=4, ge=0, le=10)
     # Requests are sent one at a time, at least this far apart (rate limits: docs/autouncle.md).
     autouncle_min_interval_seconds: float = Field(default=1.0, ge=0)
+    # Segments and valuation routing (docs/valuation-routing.md). Ages in years
+    # (valuation year - first registration year, else model year).
+    apex_segment_oldtimer_min_age: int = Field(default=25, ge=1)
+    apex_segment_youngtimer_min_age: int = Field(default=15, ge=0)
+    # Market comparables a car needs (in the window) before they count as enough.
+    apex_valuation_min_comps: int = Field(default=3, ge=1)
+    apex_valuation_comps_window_months: int = Field(default=36, ge=1)
+    # After an AutoUncle no_valuation, wait this long unless the car's input changed.
+    apex_no_valuation_cooldown_months: int = Field(default=3, ge=0)
+    # PLACEHOLDER: AutoUncle precision grades that count as "low precision". The scale is
+    # not verified (docs/autouncle.md), so the default is empty: the check never fires.
+    autouncle_low_precision_grades: str = ""
     # VIN decoding (docs/vin.md). NHTSA vPIC: free, no key. The optional EU decoder
     # (vindecoder.eu) is enabled only when key, secret and base URL are all set.
     apex_vpic_base_url: str = "https://vpic.nhtsa.dot.gov/api"

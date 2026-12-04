@@ -65,6 +65,11 @@ shows the shape with a test-only fake contract. Add vehicle fields (fuel, transm
 
 ## The job
 
+- **Routing.** Each car's segment policy decides first whether AutoUncle is asked at all
+  (oldtimers with enough market comparables are not; see
+  [valuation-routing.md](valuation-routing.md)). `apex-mr valuations --explain` shows
+  the decision per car without any request. After the run, the month's decision and
+  combined result go to `valuation_decisions`.
 - **Selection.** Cars not sold that have no `ok` or `no_valuation` row for the month.
   `error` and `skipped_unsupported` rows are retried on the next run, and their row for
   that month is replaced.
@@ -101,6 +106,7 @@ row, so a month with `no_valuation` never hides the last good value.
 | `mileage_used`, `mileage_unit_used` | The odometer reading sent (the last known mileage of the holding). |
 | `input_payload`, `raw_response` | JSONB, the full request and response. |
 | `http_status`, `api_calls`, `error_message` | Diagnostics: requests used, including retries. |
+| `input_fingerprint` | Migration 0012: hash of the car's input. A change lifts the no_valuation cooldown. |
 
 ## Scheduling
 
@@ -109,6 +115,7 @@ the 1st of each month at 06:00 Brussels time:
 
 ```cron
 CRON_TZ=Europe/Brussels
+55 5 1 * * cd /srv/apexmarketreader && uv run apex-mr classify-vehicles >> logs/valuations.log 2>&1
 0 6 1 * * cd /srv/apexmarketreader && uv run apex-mr valuations >> logs/valuations.log 2>&1
 ```
 

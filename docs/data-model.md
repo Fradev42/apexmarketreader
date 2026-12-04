@@ -229,6 +229,14 @@ Reference tables for price normalisation. `cpi_index` is still empty.
   one provider (`offline`, `vpic`, `eu`): status (`ok` / `partial` / `not_decodable` /
   `error`), `decoded` suggestions (JSON), request URL, HTTP status, raw response and
   message. Rows are only added. See [vin.md](vin.md).
+- **`holdings` segments** (migration 0012): `first_registration_year`,
+  `segment_computed`, `segment_override` (with a required `segment_override_reason`)
+  and `segment_effective` (override first). Set by `apex-mr classify-vehicles`.
+- **`valuation_decisions`** (migration 0012): per (holding, month), the routing
+  decision (`autouncle_action`, `reason`), the comparables count and median, the
+  AutoUncle status and value, and the combined result: `primary_source`,
+  `value_used_eur`, `other_source` and `other_value_eur`. It is never a blend. See
+  [valuation-routing.md](valuation-routing.md).
 - **`cpi_index`**
   - Columns `(country, period, base)` (the primary key) and `value`.
   - `period` is the first day of a month, and `value` is > 0.

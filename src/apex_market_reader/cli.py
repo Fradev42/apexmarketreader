@@ -3,6 +3,7 @@
 ``valuations`` and ``build-site``."""
 
 import argparse
+import datetime as dt
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -278,6 +279,8 @@ def _cmd_valuations(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    if args.explain:
+        return _explain_valuations(args, month)
     engine = make_engine(args.database_url)
     with make_session_factory(engine)() as session:
         try:
@@ -314,9 +317,90 @@ def _cmd_valuations(args: argparse.Namespace) -> int:
         print(f"  no_valuation: {s.no_valuation}")
         print(f"  errors:       {s.errors}")
     print(f"  skipped:      {s.skipped} (missing input)")
+    print(f"  routed:       {s.routed} (segment policy: AutoUncle not asked)")
     print(f"  already done: {s.already_done}")
     print(f"  API calls:    {s.api_calls}")
     return 1 if s.errors else 0
+
+
+def _explain_valuations(args: argparse.Namespace, month: dt.date | None) -> int:
+    """Routing decision per car: no requests, no writes, no key needed."""
+    from apex_market_reader.valuations.job import month_start, select_holdings
+    from apex_market_reader.valuations.routing import RoutingConfig, route
+
+    month = month_start(month or dt.date.today())
+    cfg = RoutingConfig.from_settings()
+    engine = make_engine(args.database_url)
+    counts: dict[str, int] = {}
+    with make_session_factory(engine)() as session:
+        try:
+            holdings = select_holdings(session, args.vehicle_id)
+        except LookupError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        print(f"Valuation routing for {month:%Y-%m} (explain: no requests, nothing written)")
+        print(
+            f"  min comps {cfg.min_comps} in {cfg.comps_window_months} months;"
+            f" no_valuation cooldown {cfg.cooldown_months} months"
+        )
+        for h in holdings:
+            r = route(session, h, month, cfg)
+            counts[r.action] = counts.get(r.action, 0) + 1
+            seg = r.segment.value if r.segment else "unknown"
+            median = f", median EUR {r.comps.median_eur}" if r.comps.median_eur else ""
+            print(f"  #{h.id} {h.make} {h.model} ({h.model_year or '?'}): {seg}")
+            print(f"      comps: {r.comps.count}{median}")
+            print(f"      AutoUncle: {r.action} - {r.reason}")
+        session.rollback()
+    print("  AutoUncle calls this month: " + str(counts.get("call", 0)))
+    print(f"  without routing (one call per car): {len(holdings)}")
+    print("  API calls: 0")
+    return 0
+
+
+def _cmd_classify_vehicles(args: argparse.Namespace) -> int:
+    from apex_market_reader.enums import VehicleSegment
+    from apex_market_reader.models import Holding
+    from apex_market_reader.valuations.segments import (
+        LABELS,
+        Thresholds,
+        classify_all,
+        set_override,
+    )
+
+    year = args.year or dt.date.today().year
+    t = Thresholds.from_settings()
+    engine = make_engine(args.database_url)
+    with make_session_factory(engine)() as session:
+        if args.vehicle_id is not None:
+            holding = session.get(Holding, args.vehicle_id)
+            if holding is None:
+                print(f"error: no client car with id {args.vehicle_id}", file=sys.stderr)
+                return 2
+            try:
+                if args.clear_override:
+                    set_override(holding, None, None, year, t)
+                elif args.override:
+                    set_override(holding, VehicleSegment(args.override), args.reason, year, t)
+            except ValueError as exc:
+                print(f"error: {exc}", file=sys.stderr)
+                return 2
+            session.commit()
+        s = classify_all(session, year, t, write=not args.dry_run)
+    mode = " (dry run: nothing written)" if args.dry_run else ""
+    print(
+        f"Segments for {year}{mode}: oldtimer >= {t.oldtimer_min_age} years,"
+        f" youngtimer >= {t.youngtimer_min_age}"
+    )
+    for car in s.cars:
+        seg = LABELS[car.effective] if car.effective else "onbekend (geen bouwjaar)"
+        override = f" [override; computed {car.computed}]" if car.override else ""
+        age = "?" if car.age is None else car.age
+        print(f"  #{car.holding_id:<4} age {age:>3}: {seg}{override}")
+    for name, n in sorted(s.counts.items()):
+        print(f"  {name + ':':18}{n}")
+    print(f"  changed:          {s.changed}")
+    return 0
 
 
 def _cmd_fx_backfill(args: argparse.Namespace) -> int:
@@ -590,7 +674,26 @@ def build_parser() -> argparse.ArgumentParser:
     val.add_argument(
         "--force", action="store_true", help="re-value even if the month has a row (replaces it)"
     )
+    val.add_argument(
+        "--explain",
+        action="store_true",
+        help="show the routing decision per car; no requests, nothing written",
+    )
     val.set_defaults(func=_cmd_valuations)
+
+    seg = sub.add_parser(
+        "classify-vehicles",
+        help="set the age segment of every client car (docs/valuation-routing.md)",
+    )
+    seg.add_argument("--dry-run", action="store_true", help="show the result; write nothing")
+    seg.add_argument("--year", type=int, default=None, help="reference year (default: this year)")
+    seg.add_argument("--vehicle-id", type=int, default=None, help="car to override")
+    seg.add_argument(
+        "--override", choices=["oldtimer", "youngtimer", "modern_exclusive"], default=None
+    )
+    seg.add_argument("--reason", default=None, help="why (required with --override)")
+    seg.add_argument("--clear-override", action="store_true")
+    seg.set_defaults(func=_cmd_classify_vehicles)
 
     fxb = sub.add_parser(
         "fx-backfill", help="convert prices to EUR at the ECB rate of their date (docs/fx.md)"

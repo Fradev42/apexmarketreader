@@ -271,12 +271,14 @@ def test_network_errors_and_unexpected_answers_do_not_stop_the_run(session: Sess
 
 
 def test_force_replaces_this_months_row_only(session: Session) -> None:
+    # Job mechanics over several months: routing (quarterly limit for an oldtimer) is
+    # tested in test_routing.py.
     porsche, *_ = add_cars(session)
     nov = dt.date(2026, 11, 1)
-    run(session, FakeApi((200, valued(40000))), holding_id=porsche.id, month=nov)
-    run(session, FakeApi((200, valued(45000))), holding_id=porsche.id)
+    run(session, FakeApi((200, valued(40000))), holding_id=porsche.id, route=False, month=nov)
+    run(session, FakeApi((200, valued(45000))), holding_id=porsche.id, route=False)
     api = FakeApi((200, valued(47000)))
-    s = run(session, api, holding_id=porsche.id, force=True)
+    s = run(session, api, holding_id=porsche.id, route=False, force=True)
     assert s.api_calls == 1 and s.ok == 1
     history = {
         v.valuation_month: v.estimated_value
@@ -339,11 +341,11 @@ def test_non_eur_values_are_converted_with_the_fx_table(session: Session) -> Non
 
 
 def test_latest_valuation_skips_months_without_a_value(session: Session) -> None:
-    porsche, jaguar, *_ = add_cars(session)
+    porsche, jaguar, *_ = add_cars(session)  # route=False: see the test above
     oct_, nov = dt.date(2026, 10, 1), dt.date(2026, 11, 1)
-    run(session, FakeApi((200, valued(40000))), holding_id=porsche.id, month=oct_)
-    run(session, FakeApi((200, valued(42000))), holding_id=porsche.id, month=nov)
-    run(session, FakeApi((200, REFUSED)), holding_id=porsche.id)  # December: no value
+    run(session, FakeApi((200, valued(40000))), holding_id=porsche.id, route=False, month=oct_)
+    run(session, FakeApi((200, valued(42000))), holding_id=porsche.id, route=False, month=nov)
+    run(session, FakeApi((200, REFUSED)), holding_id=porsche.id, route=False)  # December: no value
     latest = latest_valuation(session, porsche.id)
     assert latest is not None
     assert (latest.valuation_month, latest.estimated_value) == (nov, Decimal("42000.00"))

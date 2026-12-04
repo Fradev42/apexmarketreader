@@ -26,6 +26,7 @@ from apex_market_reader.enums import HoldingStatus, MileageUnit
 from apex_market_reader.formatting import (
     format_date,
     format_date_long,
+    format_month_year,
     format_number,
     format_pct,
     format_pct_change,
@@ -471,9 +472,45 @@ Waardeverloop: {escape(define("waardeverloop"))}{converted}</p>
 # --------------------------------------------------------------------------- portfolio
 
 
+# Valuation sources (valuations/routing.py), as the client sees them.
+SOURCE_LABELS = {"market_comps": "Marktvergelijking", "autouncle": "AutoUncle"}
+
+
+def _segment_label(view: HoldingView) -> str:
+    from apex_market_reader.valuations.segments import LABELS
+
+    seg = view.holding.segment_effective
+    return LABELS[seg] if seg else ""
+
+
+def _source_line(view: HoldingView) -> str:
+    """Which source the latest monthly valuation used, and the other one alongside.
+    Values are never blended."""
+    decisions = view.holding.valuation_decisions
+    if not decisions:
+        return '<span class="zacht">nog geen maandelijkse waardering</span>'
+    d = decisions[-1]
+    when = escape(format_month_year(d.valuation_month))
+    if d.primary_source is None or d.value_used_eur is None:
+        return f'<span class="zacht">geen waarde in {when}: te weinig gegevens</span>'
+    used = money(int(d.value_used_eur * 100), "EUR")
+    label = SOURCE_LABELS.get(d.primary_source, d.primary_source)
+    extra = f" ({d.comps_count} verkopen)" if d.primary_source == "market_comps" else ""
+    line = f"{escape(label)}{extra}: {used}"
+    if d.other_source and d.other_value_eur is not None:
+        other = SOURCE_LABELS.get(d.other_source, d.other_source)
+        line += (
+            f'<span class="blok zacht">{escape(other)} ter vergelijking: '
+            f"{money(int(d.other_value_eur * 100), 'EUR')}</span>"
+        )
+    return f'{line}<span class="blok zacht">{when}</span>'
+
+
 def _holding_card(pf: Portfolio, view: HoldingView, media: Media) -> str:
     h = view.holding
-    sub = " · ".join(p for p in (h.variant or "", str(h.model_year or "")) if p)
+    sub = " · ".join(
+        p for p in (h.variant or "", str(h.model_year or ""), _segment_label(view)) if p
+    )
     if view.is_held:
         value_label = "Indicatieve waarde"
         value = _eur_amount(view.value, "nog niet gewaardeerd")
@@ -826,6 +863,11 @@ def render_holding(
             result_fact,
             _fact("Aankoop", acq),
             _fact("Status", _status_badge(view)),
+            _fact(
+                "Segment",
+                escape(_segment_label(view)) or '<span class="zacht">onbekend</span>',
+            ),
+            _fact("Waardebron", _source_line(view)),
             _fact(
                 "Chassisnummer",
                 escape(h.chassis_number)

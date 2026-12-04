@@ -221,3 +221,11 @@ class VehicleDecodeStatus(StrEnum):
     PARTIAL = "partial"  # some fields decoded, with warnings (e.g. a European check digit)
     NOT_DECODABLE = "not_decodable"  # nothing to decode (pre-standard chassis, unknown VIN)
     ERROR = "error"  # the request failed; retried on the next run
+
+
+class VehicleSegment(StrEnum):
+    """Age segment of a client car (``holdings.segment_*``; ``valuations/segments.py``)."""
+
+    OLDTIMER = "oldtimer"  # 25 years or older (configurable)
+    YOUNGTIMER = "youngtimer"  # 15 to 24 years
+    MODERN_EXCLUSIVE = "modern_exclusive"  # younger than 15 years

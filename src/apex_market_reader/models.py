@@ -76,6 +76,7 @@ from apex_market_reader.enums import (
     TriState,
     ValuationMethod,
     VehicleDecodeStatus,
+    VehicleSegment,
     VehicleValuationStatus,
 )
 
@@ -730,6 +731,10 @@ class Holding(Base):
         UniqueConstraint("client_id", "slug"),
         Index("ix_holdings_make_model", "make", "model"),
         Index("ix_holdings_identifier_normalised", "identifier_normalised"),
+        CheckConstraint(
+            "segment_override IS NULL OR segment_override_reason IS NOT NULL",
+            name="segment_override_has_reason",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -750,6 +755,19 @@ class Holding(Base):
         server_default=IdentifierType.UNKNOWN.value,
     )
     identifier_normalised: Mapped[str | None] = mapped_column(String(100))
+    first_registration_year: Mapped[int | None] = mapped_column(Integer)
+    # Age segment (valuations/segments.py): computed from the age, an override (with a
+    # reason) wins, and segment_effective is what routing uses.
+    segment_computed: Mapped[VehicleSegment | None] = mapped_column(
+        text_enum(VehicleSegment, "segment_computed")
+    )
+    segment_override: Mapped[VehicleSegment | None] = mapped_column(
+        text_enum(VehicleSegment, "segment_override")
+    )
+    segment_override_reason: Mapped[str | None] = mapped_column(Text)
+    segment_effective: Mapped[VehicleSegment | None] = mapped_column(
+        text_enum(VehicleSegment, "segment_effective")
+    )
 
     mileage_value: Mapped[int | None] = mapped_column(Integer)
     mileage_unit: Mapped[MileageUnit | None] = mapped_column(text_enum(MileageUnit, "mileage_unit"))
@@ -791,6 +809,10 @@ class Holding(Base):
         back_populates="holding",
         cascade="all, delete-orphan",
         order_by="HoldingValuation.valuation_date",
+    )
+    valuation_decisions: Mapped[list["ValuationDecision"]] = relationship(
+        order_by="ValuationDecision.valuation_month",
+        viewonly=True,
     )
     images: Mapped[list["HoldingImage"]] = relationship(
         back_populates="holding",
@@ -930,6 +952,9 @@ class VehicleValuation(Base):
     http_status: Mapped[int | None] = mapped_column(SmallInteger)
     api_calls: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"))
     error_message: Mapped[str | None] = mapped_column(Text)
+    # Hash of the car's input (make, model, variant, years, mileage): a change lifts the
+    # no_valuation cooldown (valuations/routing.py).
+    input_fingerprint: Mapped[str | None] = mapped_column(String(64))
 
     holding: Mapped[Holding] = relationship()
 
@@ -963,5 +988,38 @@ class VehicleDecode(Base):
     http_status: Mapped[int | None] = mapped_column(SmallInteger)
     raw_response: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     error_message: Mapped[str | None] = mapped_column(Text)
+
+    holding: Mapped[Holding] = relationship()
+
+
+class ValuationDecision(Base):
+    """The routing decision and combined result for one client car and month
+    (``valuations/routing.py``). One row per (holding, month), rewritten when the month
+    is run again. Values are never blended: ``value_used_eur`` is the primary source's
+    value and ``other_value_eur`` the other source's, shown alongside."""
+
+    __tablename__ = "valuation_decisions"
+    __table_args__ = (
+        UniqueConstraint("holding_id", "valuation_month"),
+        CheckConstraint("extract(day from valuation_month) = 1", name="month_first_day"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    holding_id: Mapped[int] = mapped_column(ForeignKey("holdings.id", ondelete="CASCADE"))
+    valuation_month: Mapped[dt.date] = mapped_column(Date)
+    decided_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    segment: Mapped[VehicleSegment | None] = mapped_column(text_enum(VehicleSegment, "segment"))
+    autouncle_action: Mapped[str] = mapped_column(String(20))  # call / skip / reuse
+    reason: Mapped[str] = mapped_column(Text)
+    comps_count: Mapped[int] = mapped_column(Integer)
+    comps_value_eur: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    autouncle_status: Mapped[str | None] = mapped_column(String(32))
+    autouncle_value_eur: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    primary_source: Mapped[str | None] = mapped_column(String(40))
+    value_used_eur: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    other_source: Mapped[str | None] = mapped_column(String(40))
+    other_value_eur: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    result_reason: Mapped[str | None] = mapped_column(Text)
+    input_fingerprint: Mapped[str] = mapped_column(String(64))
 
     holding: Mapped[Holding] = relationship()
