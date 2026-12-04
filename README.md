@@ -12,6 +12,9 @@ client (see [docs/sources.md](docs/sources.md)); the only adapter so far is the 
 template, because no auction site has yet been verified to allow automated access. Not
 included yet: auction-house adapters, and access control for real client pages.
 
+> **Open items:** see [TODO.md](TODO.md): live AutoUncle valuations, the EU VIN
+> decoder, and the rest of the HICP brief.
+
 ## Stack
 
 Python 3.12, PostgreSQL 16, SQLAlchemy 2 (typed ORM), Alembic, Pydantic v2 and
