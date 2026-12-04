@@ -127,3 +127,97 @@ def to_eur_minor(amount_minor: int, currency: str, eur_rate: Decimal) -> int:
     exponent = CURRENCY_EXPONENTS.get(currency, 2)
     major = Decimal(amount_minor) / (Decimal(10) ** exponent)
     return int((major * eur_rate * 100).quantize(Decimal(1), ROUND_HALF_UP))
+
+
+# --------------------------------------------------------------------------- EUR prices
+
+PROVIDER = "ECB"  # the only provider used: no blended multi-provider rates
+IDENTITY = "identity"  # fx_provider of a price that was already in EUR
+CENT = Decimal("0.01")
+
+
+class FxError(ValueError):
+    """A price cannot be converted; ``reason`` is a short machine-friendly reason."""
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+@dataclass(frozen=True)
+class EurConversion:
+    price_eur: Decimal
+    fx_rate: Decimal  # EUR per unit of the original currency
+    fx_rate_date: dt.date  # the ECB date used (on or before the price date)
+    fx_provider: str  # "ECB", or "identity" for EUR
+
+    def as_fields(self) -> dict[str, object]:
+        return {
+            "price_eur": self.price_eur,
+            "fx_rate": self.fx_rate,
+            "fx_rate_date": self.fx_rate_date,
+            "fx_provider": self.fx_provider,
+        }
+
+
+EMPTY_EUR_FIELDS: dict[str, object] = dict.fromkeys(
+    ("price_eur", "fx_rate", "fx_rate_date", "fx_provider")
+)
+
+
+def _major(amount_minor: int, currency: str) -> Decimal:
+    return Decimal(amount_minor) / (Decimal(10) ** CURRENCY_EXPONENTS.get(currency, 2))
+
+
+def stored_rate(session: Session, currency: str, on: dt.date) -> FxRate | None:
+    """The ECB rate of ``on``, or of the last date before it within MAX_RATE_AGE_DAYS."""
+    return session.scalar(
+        select(FxRate)
+        .where(
+            FxRate.currency == currency,
+            FxRate.provider == PROVIDER,
+            FxRate.date <= on,
+            FxRate.date >= on - dt.timedelta(days=MAX_RATE_AGE_DAYS),
+        )
+        .order_by(FxRate.date.desc())
+        .limit(1)
+    )
+
+
+def convert_to_eur(
+    session: Session, amount_minor: int, currency: str | None, on: dt.date | None
+) -> EurConversion:
+    """``amount_minor`` of ``currency`` on ``on`` in EUR, from stored rates only.
+
+    EUR is the identity (no lookup). Weekend and holiday dates use the last ECB rate
+    before them, at most MAX_RATE_AGE_DAYS back; otherwise :class:`FxError`.
+    """
+    if currency is None:
+        raise FxError("no_currency", "the price has no currency")
+    if on is None:
+        raise FxError("no_date", "the price has no date")
+    major = _major(amount_minor, currency)
+    if currency == "EUR":
+        return EurConversion(major.quantize(CENT, ROUND_HALF_UP), Decimal(1), on, IDENTITY)
+    rate = stored_rate(session, currency, on)
+    if rate is None:
+        raise FxError(
+            "no_rate",
+            f"no ECB rate for {currency} between {on - dt.timedelta(days=MAX_RATE_AGE_DAYS)} "
+            f"and {on}",
+        )
+    eur = (major * rate.eur_rate).quantize(CENT, ROUND_HALF_UP)
+    return EurConversion(eur, rate.eur_rate, rate.date, PROVIDER)
+
+
+def eur_fields(
+    session: Session, amount_minor: int | None, currency: str | None, on: dt.date | None
+) -> dict[str, object]:
+    """The observation's ``price_eur`` / ``fx_*`` columns; all NULL when not convertible
+    from stored rates (``apex-mr fx-backfill`` fetches what is missing)."""
+    if amount_minor is None:
+        return dict(EMPTY_EUR_FIELDS)
+    try:
+        return convert_to_eur(session, amount_minor, currency, on).as_fields()
+    except FxError:
+        return dict(EMPTY_EUR_FIELDS)

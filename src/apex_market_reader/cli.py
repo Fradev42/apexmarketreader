@@ -23,6 +23,24 @@ def _print_failures(failures: list[RowFailure]) -> None:
         print(f"  - {where}: {failure.reason}")
 
 
+def _fetch_missing_rates(session) -> None:  # type: ignore[no-untyped-def]
+    """After an import: fetch the ECB rates new prices need (APEX_FX_FETCH_ON_INGEST)."""
+    from apex_market_reader.config import get_settings
+    from apex_market_reader.fx_frankfurter import backfill_eur
+
+    if not get_settings().apex_fx_fetch_on_ingest:
+        return
+    s = backfill_eur(session)
+    if s.pending:
+        skipped = ", ".join(f"{n} {why}" for why, n in sorted(s.skipped.items())) or "none"
+        print(
+            f"  EUR prices (ECB):      {s.converted} converted, skipped: {skipped}; "
+            f"{s.http_requests} HTTP requests"
+        )
+    for error in s.errors:
+        print(f"  - fx: {error}")
+
+
 def _cmd_import_csv(args: argparse.Namespace) -> int:
     engine = make_engine(args.database_url)
     with make_session_factory(engine)() as session:
@@ -31,10 +49,11 @@ def _cmd_import_csv(args: argparse.Namespace) -> int:
         except ImportFileError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 2
-    print(f"Import of {args.path.name} into source {args.source!r}")
-    print(f"  imported:              {summary.imported}")
-    print(f"  skipped as duplicate:  {summary.duplicates}")
-    print(f"  failed validation:     {summary.failed}")
+        print(f"Import of {args.path.name} into source {args.source!r}")
+        print(f"  imported:              {summary.imported}")
+        print(f"  skipped as duplicate:  {summary.duplicates}")
+        print(f"  failed validation:     {summary.failed}")
+        _fetch_missing_rates(session)
     _print_failures(summary.failures)
     if summary.unknown_columns:
         unknown = ", ".join(summary.unknown_columns)
@@ -134,6 +153,9 @@ def _cmd_ingest(args: argparse.Namespace) -> int:
     unknown = getattr(adapter, "unknown_columns", None)
     if unknown:
         print(f"  note: unknown columns kept in raw data only: {', '.join(unknown)}")
+    if not r.dry_run and r.observations_created + r.observations_updated:
+        with make_session_factory(engine)() as session:
+            _fetch_missing_rates(session)
     if r.error:
         print(f"error: {r.error}", file=sys.stderr)
         return 2
@@ -297,6 +319,27 @@ def _cmd_valuations(args: argparse.Namespace) -> int:
     return 1 if s.errors else 0
 
 
+def _cmd_fx_backfill(args: argparse.Namespace) -> int:
+    from apex_market_reader.fx_frankfurter import backfill_eur
+
+    engine = make_engine(args.database_url)
+    with make_session_factory(engine)() as session:
+        s = backfill_eur(session, fetch=not args.no_fetch, all_records=args.all)
+    print("EUR backfill at ECB reference rates (Frankfurter, provider ECB)")
+    print(f"  prices to convert:          {s.pending}")
+    print(f"  converted:                  {s.converted}")
+    print(f"  skipped:                    {sum(s.skipped.values())}")
+    for reason, n in sorted(s.skipped.items()):
+        print(f"    {n:5d}  {reason}")
+    print(f"  rate requests (ranges):     {s.range_requests}")
+    print(f"  HTTP requests:              {s.http_requests}")
+    print(f"  rates stored:               {s.rates_stored}")
+    print(f"  distinct rate dates fetched: {len(s.rate_dates_fetched)}")
+    for error in s.errors:
+        print(f"  - {error}")
+    return 1 if s.errors else 0
+
+
 def _cmd_load_fx(args: argparse.Namespace) -> int:
     from apex_market_reader.fx import ECB_SOURCE, FxFileError, load_rates
 
@@ -443,6 +486,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--force", action="store_true", help="re-value even if the month has a row (replaces it)"
     )
     val.set_defaults(func=_cmd_valuations)
+
+    fxb = sub.add_parser(
+        "fx-backfill", help="convert prices to EUR at the ECB rate of their date (docs/fx.md)"
+    )
+    fxb.add_argument("--all", action="store_true", help="recompute rows that already have EUR")
+    fxb.add_argument(
+        "--no-fetch", action="store_true", help="use stored rates only (no HTTP requests)"
+    )
+    fxb.set_defaults(func=_cmd_fx_backfill)
 
     fx = sub.add_parser("load-fx", help="load ECB reference rates (see data/fx/)")
     fx.add_argument("path", type=Path)

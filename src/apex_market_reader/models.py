@@ -464,6 +464,13 @@ class Observation(Base):
     price_all_in_eur_minor: Mapped[int | None] = mapped_column(BigInteger)
     price_real_eur_minor: Mapped[int | None] = mapped_column(BigInteger)
     price_normalised_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    # EUR at the ECB reference rate of the sale date (fx.py, migration 0009). The original
+    # amount and currency above are never changed. fx_rate is EUR per unit of currency;
+    # fx_rate_date is the ECB date used (the last one on or before the sale date).
+    price_eur: Mapped[Decimal | None] = mapped_column(Numeric(16, 2))
+    fx_rate: Mapped[Decimal | None] = mapped_column(Numeric(18, 8))
+    fx_rate_date: Mapped[dt.date | None] = mapped_column(Date)
+    fx_provider: Mapped[str | None] = mapped_column(String(20))
 
     # --- condition & history as structured CSV fields -----------------------------
     # Facts from other sources and methods go in observation_attributes.
@@ -564,6 +571,36 @@ class FxRate(Base):
     currency: Mapped[str] = mapped_column(String(3), primary_key=True)
     eur_rate: Mapped[Decimal] = mapped_column(Numeric(18, 8))
     source: Mapped[str] = mapped_column(String(200))
+    # Migration 0009: the rate as published (``rate`` units of ``currency`` per one
+    # ``base``), the provider (always ECB: no blended rates), and where it came from.
+    base: Mapped[str] = mapped_column(String(3), server_default=text("'EUR'"))
+    rate: Mapped[Decimal | None] = mapped_column(Numeric(18, 8))
+    provider: Mapped[str] = mapped_column(String(20), server_default=text("'ECB'"))
+    fetched_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    fetch_id: Mapped[int | None] = mapped_column(ForeignKey("fx_fetches.id", ondelete="SET NULL"))
+
+
+class FxFetch(Base):
+    """One request for exchange rates, with its raw response (``fx_frankfurter.py``).
+
+    Kept so every stored rate can be traced to the response it came from, and so a date
+    range already asked about is not asked again.
+    """
+
+    __tablename__ = "fx_fetches"
+    __table_args__ = (CheckConstraint("to_date >= from_date", name="range_order"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    provider: Mapped[str] = mapped_column(String(20))
+    url: Mapped[str] = mapped_column(Text)
+    from_date: Mapped[dt.date] = mapped_column(Date)
+    to_date: Mapped[dt.date] = mapped_column(Date)
+    quotes: Mapped[list[str]] = mapped_column(ARRAY(String(3)))
+    requested_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    http_status: Mapped[int | None] = mapped_column(SmallInteger)
+    rate_count: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    raw_response: Mapped[Any | None] = mapped_column(JSONB)
+    error: Mapped[str | None] = mapped_column(Text)
 
 
 class CpiIndex(Base):

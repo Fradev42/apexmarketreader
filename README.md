@@ -102,6 +102,16 @@ The fixture `tests/fixtures/sample_auction_results.csv` is **fictitious test dat
 the auction houses, sales, chassis numbers and prices are all invented. Two of its rows
 are deliberately invalid, to show error reporting.
 
+## Prices in EUR
+
+```bash
+uv run apex-mr fx-backfill
+```
+
+Every price is kept in its original currency and also stored in EUR at the ECB rate
+of its sale date (the last ECB day before a weekend or holiday). Rates come from
+Frankfurter (provider ECB) and are cached in `fx_rates`. See [docs/fx.md](docs/fx.md).
+
 ## Monthly valuations of client cars
 
 ```bash
@@ -370,6 +380,8 @@ src/apex_market_reader/
                      robots.txt, rate limit, retries, cache), runner.py (ingest, reparse),
                      csv_source.py, registry.py (which sites may be fetched, and why),
                      planner.py (which watchlist entries a query source asks about)
+  fx.py              exchange rates: ECB CSV loader, lookups, convert_to_eur
+  fx_frankfurter.py  ECB rates from Frankfurter (range fetch, cache), fx-backfill
   watchlist.py       load and validate config/watchlist.yaml; match records to entries
   valuations/        monthly AutoUncle valuations: autouncle.py (client, contract), job.py
   cli.py             `apex-mr` command
@@ -396,4 +408,5 @@ docs/sources.md      source research, ingestion, CSV template (docs/csv_template
 docs/data-model.md   data model
 docs/watchlist.md    watchlist format, matching, request budget and cadence
 docs/autouncle.md    AutoUncle valuations: what is verified, settings, job, scheduling
+docs/fx.md           EUR conversion at the ECB rate of the sale date (Frankfurter)
 ```

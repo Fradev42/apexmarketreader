@@ -136,6 +136,7 @@ One auction lot, listing or private sale. This was `vehicle_records`.
 | Result and price | `status` (`sold` / `not_sold` / `for_sale` / `withdrawn` / `sold_after_sale` / `unknown`), `currency` (ISO 4217), `estimate_low_minor` ≤ `estimate_high_minor`, `price_amount_minor`, `price_type` (`hammer` / `hammer_incl_premium` / `asking` / `high_bid` / `private_reported`), `buyer_premium_included` (bool, nullable), `buyers_premium_rate` (0 to 100), `reserve_status` (`no_reserve` / `reserve_met` / `reserve_not_met`) |
 | Market signals | `bid_count`, `watcher_count`, `view_count`, `comment_count` (each ≥ 0) |
 | Normalised price (later) | `price_all_in_eur_minor`, `price_real_eur_minor`, `price_normalised_at` |
+| Price in EUR (migration 0009) | `price_eur` (NUMERIC), `fx_rate` (EUR per unit), `fx_rate_date` (the ECB date used), `fx_provider` (`ECB` / `identity`); see [fx.md](fx.md) |
 | Watchlist (migration 0007) | `watchlist_id` (entry id from `config/watchlist.yaml`, nullable, indexed), `watchlist_version`, `watchlist_variant`. Set at normalise time, recomputed by `apex-mr rematch`; see [watchlist.md](watchlist.md). |
 | Condition and history as the source states them | `matching_numbers`, `restoration_status`, `condition_notes`, `colour_exterior`, `colour_interior`, `steering`, `transmission`, `number_of_owners`, `provenance_notes`, `documentation_notes` |
 
@@ -212,6 +213,10 @@ Reference tables for price normalisation. `cpi_index` is still empty.
   - The dashboard converts a non-EUR sale at the rate of its sale date or the last
     rate before it, at most 7 days earlier. Without such a rate the price stays
     unconverted and the page says so. Nothing is interpolated.
+  - Migration 0009 adds `base` ('EUR'), `rate` (as published: units per EUR),
+    `provider` ('ECB'), `fetched_at` and `fetch_id`. Rates fetched from Frankfurter
+    are traced to their request in `fx_fetches` (URL, range, currencies, HTTP status,
+    raw JSON). See [fx.md](fx.md).
 - **`cpi_index`**
   - Columns `(country, period, base)` (the primary key) and `value`.
   - `period` is the first day of a month, and `value` is > 0.

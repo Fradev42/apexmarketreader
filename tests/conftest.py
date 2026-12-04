@@ -5,8 +5,12 @@ there is dropped and the schema is rebuilt with ``alembic upgrade head`` (so the
 itself is tested). Each test then starts from empty tables.
 """
 
+import os
 from collections.abc import Iterator
 from pathlib import Path
+
+# No test may reach the network: the import commands would otherwise fetch ECB rates.
+os.environ["APEX_FX_FETCH_ON_INGEST"] = "false"
 
 import pytest
 from alembic import command

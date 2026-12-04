@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     # e.g. {"some-api": 5}. The planner spreads them over the watchlist by priority.
     apex_max_requests_per_run: int = Field(default=20, ge=1)
     apex_max_requests_per_run_by_source: dict[str, int] = Field(default_factory=dict)
+    # ECB exchange rates via Frankfurter (fx_frankfurter.py, docs/fx.md). No key needed.
+    apex_fx_base_url: str = "https://api.frankfurter.dev/v2"
+    # After `ingest` / `import-csv`, fetch the ECB rates still missing for new prices.
+    apex_fx_fetch_on_ingest: bool = True
     # AutoUncle valuation API (docs/autouncle.md). Use a TEST key in development; the
     # key decides test or live mode. No default base URL or market: both must be taken
     # from the AutoUncle docs / account (Belgium is not confirmed as a market).

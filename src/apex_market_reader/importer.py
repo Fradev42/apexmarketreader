@@ -35,6 +35,7 @@ from apex_market_reader.enums import (
     SourceType,
     TriState,
 )
+from apex_market_reader.fx import eur_fields
 from apex_market_reader.models import Observation, PriceChange, RawDocument, Source
 from apex_market_reader.normalise.schemas import (
     CSV_COLUMNS,
@@ -256,6 +257,11 @@ def normalise_raw(
             values["first_registration_year"],
             wl,
         )
+    )
+    # EUR at the ECB rate of the sale date, from stored rates only (no network here;
+    # `apex-mr fx-backfill` and the ingest commands fetch missing rates).
+    values.update(
+        eur_fields(session, values["price_amount_minor"], values["currency"], values["event_date"])
     )
     seen = raw.fetched_at or now
     existing = _find_observation(session, raw, values["lot_or_listing_id"])
