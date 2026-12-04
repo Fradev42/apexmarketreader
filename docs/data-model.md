@@ -217,6 +217,10 @@ Reference tables for price normalisation. `cpi_index` is still empty.
     `provider` ('ECB'), `fetched_at` and `fetch_id`. Rates fetched from Frankfurter
     are traced to their request in `fx_fetches` (URL, range, currencies, HTTP status,
     raw JSON). See [fx.md](fx.md).
+- **`price_index`** (migration 0010) replaces the never-filled `cpi_index`: monthly
+  index values per `series_id` (e.g. `eurostat_hicp_BE_TOTAL`), with `base_year`,
+  `unit`, Eurostat's `flag` and the `price_index_fetches` row holding the raw
+  response. See [hicp.md](hicp.md).
 - **`cpi_index`**
   - Columns `(country, period, base)` (the primary key) and `value`.
   - `period` is the first day of a month, and `value` is > 0.

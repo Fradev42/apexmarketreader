@@ -619,6 +619,49 @@ class CpiIndex(Base):
     value: Mapped[Decimal] = mapped_column(Numeric(10, 4))
 
 
+class PriceIndexFetch(Base):
+    """One request for a price index series, with its raw JSON-stat response (hicp.py)."""
+
+    __tablename__ = "price_index_fetches"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    series_id: Mapped[str] = mapped_column(String(60))
+    url: Mapped[str] = mapped_column(Text)
+    requested_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    http_status: Mapped[int | None] = mapped_column(SmallInteger)
+    dataset_updated: Mapped[str | None] = mapped_column(String(40))  # the source's "updated"
+    raw_response: Mapped[Any | None] = mapped_column(JSONB)
+    error: Mapped[str | None] = mapped_column(Text)
+
+
+class PriceIndex(Base):
+    """A monthly price index value (e.g. Belgian HICP from Eurostat; see hicp.py).
+
+    One base per series: when the source rebases, the series is replaced as a whole, so
+    values of different bases are never mixed. ``flag`` is the source's status flag
+    (Eurostat: ``e`` = estimated, ``p`` = provisional, ...); NULL when none.
+    """
+
+    __tablename__ = "price_index"
+    __table_args__ = (
+        UniqueConstraint("series_id", "period"),
+        CheckConstraint("value > 0", name="value_positive"),
+        CheckConstraint("extract(day from period) = 1", name="period_is_month"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    series_id: Mapped[str] = mapped_column(String(60))  # e.g. eurostat_hicp_BE_TOTAL
+    period: Mapped[dt.date] = mapped_column(Date)  # first day of the month
+    value: Mapped[Decimal] = mapped_column(Numeric(12, 4))
+    base_year: Mapped[int] = mapped_column(SmallInteger)  # from the unit, e.g. 2025=100
+    unit: Mapped[str] = mapped_column(String(20))  # the source's unit code, e.g. I25
+    flag: Mapped[str | None] = mapped_column(String(8))
+    fetched_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    fetch_id: Mapped[int | None] = mapped_column(
+        ForeignKey("price_index_fetches.id", ondelete="SET NULL")
+    )
+
+
 # --------------------------------------------------------------------------- client portfolios
 
 SLUG_PATTERN = "^[a-z0-9]+(-[a-z0-9]+)*$"

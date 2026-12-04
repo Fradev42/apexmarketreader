@@ -112,6 +112,21 @@ Every price is kept in its original currency and also stored in EUR at the ECB r
 of its sale date (the last ECB day before a weekend or holiday). Rates come from
 Frankfurter (provider ECB) and are cached in `fx_rates`. See [docs/fx.md](docs/fx.md).
 
+## Inflation (Belgian HICP)
+
+```bash
+uv run apex-mr refresh-hicp
+```
+
+Loads Belgium's monthly HICP from Eurostat into `price_index`, for real values ("in
+today's euros") and real returns (`hicp.deflate`, `hicp.real_return`). See
+[docs/hicp.md](docs/hicp.md). Run monthly from cron:
+
+```cron
+CRON_TZ=Europe/Brussels
+0 7 20 * * cd /srv/apexmarketreader && uv run apex-mr refresh-hicp >> logs/hicp.log 2>&1
+```
+
 ## Monthly valuations of client cars
 
 ```bash
@@ -382,6 +397,8 @@ src/apex_market_reader/
                      planner.py (which watchlist entries a query source asks about)
   fx.py              exchange rates: ECB CSV loader, lookups, convert_to_eur
   fx_frankfurter.py  ECB rates from Frankfurter (range fetch, cache), fx-backfill
+  hicp.py            Belgian HICP from Eurostat (JSON-stat), deflate, real_return
+  apiclient.py       small JSON GET client with retries (Frankfurter, Eurostat)
   watchlist.py       load and validate config/watchlist.yaml; match records to entries
   valuations/        monthly AutoUncle valuations: autouncle.py (client, contract), job.py
   cli.py             `apex-mr` command
@@ -409,4 +426,5 @@ docs/data-model.md   data model
 docs/watchlist.md    watchlist format, matching, request budget and cadence
 docs/autouncle.md    AutoUncle valuations: what is verified, settings, job, scheduling
 docs/fx.md           EUR conversion at the ECB rate of the sale date (Frankfurter)
+docs/hicp.md         Belgian HICP from Eurostat: deflate, real_return, refresh-hicp
 ```

@@ -30,6 +30,8 @@ NEW_TABLES = {
     "ingest_runs",
     "vehicle_valuations",
     "fx_fetches",
+    "price_index",
+    "price_index_fetches",
 }
 HASH_A, HASH_B = "a" * 64, "b" * 64
 

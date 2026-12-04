@@ -45,6 +45,10 @@ class Settings(BaseSettings):
     apex_fx_base_url: str = "https://api.frankfurter.dev/v2"
     # After `ingest` / `import-csv`, fetch the ECB rates still missing for new prices.
     apex_fx_fetch_on_ingest: bool = True
+    # Belgian HICP from Eurostat (hicp.py, docs/hicp.md). prc_hicp_midx is discontinued;
+    # prc_hicp_minr replaces it.
+    apex_eurostat_base_url: str = "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0"
+    apex_hicp_dataset: str = "prc_hicp_minr"
     # AutoUncle valuation API (docs/autouncle.md). Use a TEST key in development; the
     # key decides test or live mode. No default base URL or market: both must be taken
     # from the AutoUncle docs / account (Belgium is not confirmed as a market).

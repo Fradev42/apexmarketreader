@@ -28,19 +28,17 @@ are never overwritten.
 """
 
 import datetime as dt
-import json
-import time
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
-from urllib.parse import urlencode
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from apex_market_reader.apiclient import ApiError, JsonApiClient
 from apex_market_reader.config import get_settings
 from apex_market_reader.fx import (
     MAX_RATE_AGE_DAYS,
@@ -50,38 +48,19 @@ from apex_market_reader.fx import (
     convert_to_eur,
 )
 from apex_market_reader.models import FxFetch, FxRate, Observation
-from apex_market_reader.sources.http import (
-    TransportError,
-    TransportResponse,
-    urllib_transport,
-)
 
 DEFAULT_USER_AGENT = "APEXMarketReader/0.1 (APEX Collection Care; ECB rates)"
-RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 WINDOW = dt.timedelta(days=MAX_RATE_AGE_DAYS)
 MERGE_GAP = dt.timedelta(days=31)  # windows closer than this go into one request
-Transport = Callable[[str, Mapping[str, str], float], TransportResponse]
 
 
-class FrankfurterError(Exception):
-    """A request failed for good (after retries) or returned an error status."""
-
-    def __init__(self, message: str, status: int | None = None, body: Any = None) -> None:
-        super().__init__(message)
-        self.status = status
-        self.body = body
+FrankfurterError = ApiError
 
 
 @dataclass
-class FrankfurterClient:
+class FrankfurterClient(JsonApiClient):
     base_url: str = "https://api.frankfurter.dev/v2"
     user_agent: str = DEFAULT_USER_AGENT
-    timeout: float = 30.0
-    max_retries: int = 3
-    backoff_base: float = 2.0
-    transport: Transport = urllib_transport
-    sleep: Callable[[float], None] = time.sleep
-    requests: int = 0  # requests sent, retries included
 
     @classmethod
     def from_settings(cls, **kw: Any) -> "FrankfurterClient":
@@ -93,42 +72,6 @@ class FrankfurterClient:
             max_retries=s.apex_http_max_retries,
             **kw,
         )
-
-    def get(self, path: str, params: Mapping[str, str]) -> tuple[str, int, Any]:
-        """(url, status, decoded JSON); :class:`FrankfurterError` on a final failure."""
-        url = f"{self.base_url.rstrip('/')}{path}?{urlencode(params)}"
-        headers = {"User-Agent": self.user_agent, "Accept": "application/json"}
-        attempt = 0
-        while True:
-            self.requests += 1
-            try:
-                resp: TransportResponse | None = self.transport(url, headers, self.timeout)
-            except TransportError as exc:
-                if attempt >= self.max_retries:
-                    raise FrankfurterError(f"{url}: network error: {exc}") from exc
-                resp = None
-            if resp is not None and resp.status not in RETRY_STATUSES:
-                body = _json(resp.body)
-                if not 200 <= resp.status < 300:
-                    message = body.get("message") if isinstance(body, dict) else None
-                    raise FrankfurterError(
-                        f"{url}: HTTP {resp.status}" + (f": {message}" if message else ""),
-                        resp.status,
-                        body,
-                    )
-                return url, resp.status, body
-            if resp is not None and attempt >= self.max_retries:
-                raise FrankfurterError(
-                    f"{url}: HTTP {resp.status} after {attempt + 1} tries",
-                    resp.status,
-                    _json(resp.body),
-                )
-            delay = self.backoff_base * (2**attempt)
-            retry_after = resp.headers.get("Retry-After") if resp is not None else None
-            if retry_after and retry_after.isdigit():
-                delay = max(delay, min(float(retry_after), 300.0))
-            self.sleep(delay)
-            attempt += 1
 
     def ecb_currencies(self) -> dict[str, tuple[dt.date | None, dt.date | None]]:
         """ECB currency -> (first date, last date) it was published."""
@@ -153,13 +96,6 @@ class FrankfurterClient:
             },
         )
         return url, body
-
-
-def _json(body: bytes) -> Any:
-    try:
-        return json.loads(body.decode("utf-8")) if body else None
-    except (UnicodeDecodeError, ValueError):
-        return None
 
 
 # --------------------------------------------------------------------------- cache

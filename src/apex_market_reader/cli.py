@@ -340,6 +340,30 @@ def _cmd_fx_backfill(args: argparse.Namespace) -> int:
     return 1 if s.errors else 0
 
 
+def _cmd_refresh_hicp(args: argparse.Namespace) -> int:
+    from apex_market_reader.hicp import HicpError, refresh_hicp
+
+    engine = make_engine(args.database_url)
+    with make_session_factory(engine)() as session:
+        try:
+            s = refresh_hicp(session)
+        except HicpError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+    scope = "full series" if s.since is None else f"since {s.since:%Y-%m} (revision window)"
+    print(f"HICP {s.series_id}: {scope}")
+    print(f"  unit:          {s.unit} (base {s.base_year}=100)" + (" REBASED" if s.rebased else ""))
+    print(f"  inserted:      {s.inserted}")
+    print(f"  updated:       {s.updated} (revised by Eurostat)")
+    print(f"  unchanged:     {s.unchanged}")
+    if s.first_period and s.latest_period:
+        flag = s.latest_flag
+        label = f" [{flag}: {s.flag_labels.get(flag, '?')}]" if flag else ""
+        print(f"  series:        {s.first_period:%Y-%m} .. {s.latest_period:%Y-%m}{label}")
+    print(f"  HTTP requests: {s.http_requests}")
+    return 0
+
+
 def _cmd_load_fx(args: argparse.Namespace) -> int:
     from apex_market_reader.fx import ECB_SOURCE, FxFileError, load_rates
 
@@ -495,6 +519,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-fetch", action="store_true", help="use stored rates only (no HTTP requests)"
     )
     fxb.set_defaults(func=_cmd_fx_backfill)
+
+    hicp = sub.add_parser(
+        "refresh-hicp", help="fetch the Belgian HICP from Eurostat (docs/hicp.md)"
+    )
+    hicp.set_defaults(func=_cmd_refresh_hicp)
 
     fx = sub.add_parser("load-fx", help="load ECB reference rates (see data/fx/)")
     fx.add_argument("path", type=Path)
