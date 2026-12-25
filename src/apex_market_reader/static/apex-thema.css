@@ -10,7 +10,7 @@
    - Source Sans 3, variabel 200–900 (tekst)
    ═════════════════════════════════════════════════════════════ */
 
-/* huisstijl:begin 3604ed9a36e045b0 gegenereerd uit apex-detailing/huisstijl, niet met de hand aanpassen */
+/* huisstijl:begin 05820be0e5c8a6aa gegenereerd uit apex-detailing/huisstijl, niet met de hand aanpassen */
 :root {
   --kleur-achtergrond: #f7f4ee;
   --kleur-vlak: #efeae0;
@@ -33,6 +33,15 @@
   --rand: clamp(1.25rem, 4vw, 2.5rem);
   --sectie: clamp(3.5rem, 8vw, 6.5rem);
   --radius: 4px;
+  --kleur-status-succes: #1f3a2e;
+  --kleur-status-succes-vlak: #e1eae3;
+  --kleur-status-let-op: #5a3f0c;
+  --kleur-status-let-op-vlak: #f3e7cc;
+  --kleur-status-let-op-rand: #a87b00;
+  --kleur-status-fout: #6b1e24;
+  --kleur-status-fout-vlak: #f2dfdd;
+  --kleur-status-neutraal: #3d3a35;
+  --kleur-status-neutraal-vlak: #e8e3d8;
 }
 @media (min-width: 48em) {
   :root { --maat-tekst: 118.75%; }
