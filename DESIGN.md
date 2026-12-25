@@ -1,4 +1,4 @@
-<!-- huisstijl:begin a8d8e55117b0c478 gegenereerd uit apex-detailing/huisstijl, niet met de hand aanpassen -->
+<!-- huisstijl:begin 2603c416201c04df gegenereerd uit apex-detailing/huisstijl, niet met de hand aanpassen -->
 # DESIGN.md: APEX-thema
 
 Kleuren, typografie en regels van www.apexcollectioncare.be, om in een ander project te hergebruiken.
@@ -27,6 +27,12 @@ grote letters, veel ruimte, hoog contrast, niets dat beweegt of opspringt.
 
 Verhouding: ± 80 % crème, 15 % racegroen en tekst, hooguit 5 % bordeaux.
 
+### Statussen
+
+Overal dezelfde vier, als donkere tekst op een zacht vlak (minstens 7:1) en altijd met een woord erbij:
+in orde (`#1F3A2E` op `#E1EAE3`), let op (`#5A3F0C` op `#F3E7CC`), fout of geannuleerd (`#6B1E24` op `#F2DFDD`)
+en neutraal (`#3D3A35` op `#E8E3D8`).
+
 ## Typografie
 
 - **Titels:** Libre Caslon Text, gewicht 400, in racegroen.
@@ -52,6 +58,6 @@ Verhouding: ± 80 % crème, 15 % racegroen en tekst, hooguit 5 % bordeaux.
 ## Niet doen
 
 - Geen kleurverlopen, glans, neon of donkere modus met andere kleuren.
-- Geen extra accentkleuren (blauw, oranje, ...). Een status of fout krijgt bordeaux en een duidelijke tekst.
+- Geen extra accentkleuren (blauw, oranje, ...). Voor een status gelden enkel de vier hierboven.
 - Geen lichtgrijze tekst op crème.
 <!-- huisstijl:eind -->

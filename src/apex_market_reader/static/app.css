@@ -12,11 +12,7 @@
   --ruimte-4: 2.5rem;
   --klein: max(0.9rem, 16px);      /* the smallest text size anywhere */
   --kaart-rand: 1px solid var(--kleur-lijn);
-  /* Status badges and pills: soft fills, text at 7:1 or more on its own fill. */
-  --kleur-status-succes: #1f3a2e;        --kleur-status-succes-vlak: #e1eae3;
-  --kleur-status-let-op: #5a3f0c;        --kleur-status-let-op-vlak: #f3e7cc;
-  --kleur-status-fout: #6b1e24;          --kleur-status-fout-vlak: #f2dfdd;
-  --kleur-status-neutraal: #3d3a35;      --kleur-status-neutraal-vlak: #e8e3d8;
+  /* Status badges use --kleur-status-* from apex-thema.css (shared with /beheer/ of APEX Detailing). */
   --kleur-pill-tekst: #4a463f;           --kleur-pill-vlak: #ebe6dc;
   /* Tooltip bubble, the active-tab line and the footer. */
   --kleur-tooltip: #1e1e1e;              --kleur-tooltip-tekst: #f7f4ee;
