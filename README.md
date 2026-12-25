@@ -357,7 +357,9 @@ uv run apex-mr build-site --out site
 
 The report uses the APEX theme: the rules are in [DESIGN.md](DESIGN.md), the stylesheet is
 `src/apex_market_reader/static/apex-thema.css` (the theme package, with one fix: `.bovenschrift`
-never goes below 16 px, as DESIGN.md requires), and the
+never goes below 16 px, as DESIGN.md requires). Its colours and sizes, and DESIGN.md itself, are
+generated from the shared APEX house style in the `apex-detailing` repository (`huisstijl/`);
+`npm test` fails when a generated block was edited by hand. The
 fonts (Libre Caslon Text, Source Sans 3) come from the Fontsource npm packages. `build-site`
 copies the font files next to the page, so nothing loads from Google or another third
 party. Without `npm ci` the page falls back to system fonts.

@@ -1,3 +1,4 @@
+<!-- huisstijl:begin a8d8e55117b0c478 gegenereerd uit apex-detailing/huisstijl, niet met de hand aanpassen -->
 # DESIGN.md: APEX-thema
 
 Kleuren, typografie en regels van www.apexcollectioncare.be, om in een ander project te hergebruiken.
@@ -53,3 +54,4 @@ Verhouding: ± 80 % crème, 15 % racegroen en tekst, hooguit 5 % bordeaux.
 - Geen kleurverlopen, glans, neon of donkere modus met andere kleuren.
 - Geen extra accentkleuren (blauw, oranje, ...). Een status of fout krijgt bordeaux en een duidelijke tekst.
 - Geen lichtgrijze tekst op crème.
+<!-- huisstijl:eind -->
