@@ -10,37 +10,34 @@
    - Source Sans 3, variabel 200–900 (tekst)
    ═════════════════════════════════════════════════════════════ */
 
+/* huisstijl:begin 3604ed9a36e045b0 gegenereerd uit apex-detailing/huisstijl, niet met de hand aanpassen */
 :root {
-  /* Kleuren. Contrast gemeten op de crème achtergrond. */
-  --kleur-achtergrond: #f7f4ee;   /* crème, achtergrond van elke pagina */
-  --kleur-vlak: #efeae0;          /* iets donkerder crème, voor afwisselende secties */
-  --kleur-wit: #fffdf9;           /* kaarten en velden */
-  --kleur-tekst: #1e1e1e;         /* bijna-zwart, 15,9:1 (AAA) */
-  --kleur-tekst-zacht: #3d3a35;   /* secundaire tekst, 10,6:1 (AAA); nooit lichter */
-  --kleur-accent: #1f3a2e;        /* donker racegroen, hoofdkleur, 11,6:1 */
-  --kleur-accent-donker: #15281f; /* hover van groene knoppen */
-  --kleur-accent-2: #6b1e24;      /* bordeaux, spaarzaam accent, 10,4:1 */
-  --kleur-lijn: #d9d3c7;          /* warm grijs, alleen voor lijnen */
-  --kleur-lijn-sterk: #8a8170;    /* randen van formuliervelden (3:1+) */
-  --kleur-focus: #6b1e24;         /* focusrand voor toetsenbordgebruikers */
-  --kleur-op-groen: #f7f4ee;      /* tekst en knoppen op een groen vlak */
-
-  /* Typografie */
+  --kleur-achtergrond: #f7f4ee;
+  --kleur-vlak: #efeae0;
+  --kleur-wit: #fffdf9;
+  --kleur-tekst: #1e1e1e;
+  --kleur-tekst-zacht: #3d3a35;
+  --kleur-accent: #1f3a2e;
+  --kleur-accent-donker: #15281f;
+  --kleur-accent-2: #6b1e24;
+  --kleur-lijn: #d9d3c7;
+  --kleur-lijn-sterk: #8a8170;
+  --kleur-focus: #6b1e24;
+  --kleur-op-groen: #f7f4ee;
   --font-titel: 'Libre Caslon Text', 'Caslon Fallback', 'Georgia', 'Times New Roman', serif;
   --font-tekst: 'Source Sans 3 Variable', 'Source Sans 3', 'Source Sans Fallback', 'Segoe UI', system-ui, sans-serif;
-  --maat-tekst: 112.5%;           /* 18 px op smartphone (1rem = basistekst) */
+  --maat-tekst: 112.5%;
   --regel: 1.6;
-  --leesbreedte: 68ch;            /* ± 70 tekens per regel */
-
-  /* Ruimte en vormen */
+  --leesbreedte: 68ch;
   --paginabreedte: 72rem;
   --rand: clamp(1.25rem, 4vw, 2.5rem);
   --sectie: clamp(3.5rem, 8vw, 6.5rem);
   --radius: 4px;
 }
 @media (min-width: 48em) {
-  :root { --maat-tekst: 118.75%; } /* 19 px op tablet en desktop */
+  :root { --maat-tekst: 118.75%; }
 }
+/* huisstijl:eind */
 
 /* Vervanglettertypes met aangepaste maten, zodat de tekst niet verspringt als de webfont binnenkomt. */
 @font-face {

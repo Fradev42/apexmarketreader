@@ -7,7 +7,7 @@ and a value change can be shown as both nominal and real return.
 ```python
 from apex_market_reader.hicp import deflate, real_return
 
-deflate(session, Decimal("98900"), dt.date(2025, 5, 17))        # -> real_eur, months, indices
+deflate(session, Decimal("98900"), dt.date(2025, 5, 17))  # -> real_eur, months, indices
 real_return(session, 90000, dt.date(2020, 1, 15), 120000, dt.date(2026, 10, 1))
 ```
 
